@@ -93,7 +93,7 @@ export function NarxtopPage({ me }: { me: MeInfo | null }) {
   const q = useNarxtop(me !== null);
   const [openId, setOpenId] = useState<number | undefined>(linkedId);
   const [periodId, setPeriodId] = useState<number | null>(() => Number(ls.get(LS_PERIOD)) || null);
-  const [filter, setFilter] = useState<Filter>('open');
+  const [filter, setFilter] = useState<Filter>('all');
   const [text, setText] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
@@ -105,8 +105,8 @@ export function NarxtopPage({ me }: { me: MeInfo | null }) {
   const overview = periodId === -1 && d.periods.length > 0;
   const period = overview ? undefined : d.periods.find((p) => p.id === periodId) ?? d.periods[d.periods.length - 1];
   const open = (id?: number) => { setOpenId(id); if (!id && location.hash.includes('?')) history.replaceState(null, '', location.hash.split('?')[0]); };
-  // yakunlangan oyda hammasi tayyor: ro'yxat bo'sh 'Bajarilmagan' emas, 'Hammasi' bilan ochiladi
-  const pick = (id: number) => { setPeriodId(id); ls.set(LS_PERIOD, String(id)); setFilter(d.periods.find((p) => p.id === id)?.closedAt ? 'all' : 'open'); };
+  // oy almashganda ro'yxat doim 'Hammasi' bilan ochiladi
+  const pick = (id: number) => { setPeriodId(id); ls.set(LS_PERIOD, String(id)); setFilter('all'); };
   const current = d.orders.find((o) => o.id === openId);
 
   return (
@@ -165,7 +165,7 @@ function PeriodView({ d, period, me, filter, setFilter, text, setText, open }: {
     .filter((o) => !needle || `${o.title} ${o.direction} ${nm(o.direction)} ${o.style} ${o.script}`.toLowerCase().includes(needle))
     .reverse();
   const tabs: { id: Filter; name: string; n: number }[] = [
-    { id: 'open', name: L('Bajarilmagan', 'Невыполненные'), n: s.open }, { id: 'all', name: L('Hammasi', 'Все'), n: s.total },
+    { id: 'all', name: L('Hammasi', 'Все'), n: s.total }, { id: 'open', name: L('Bajarilmagan', 'Невыполненные'), n: s.open },
     ...STATUSES.map((x) => ({ id: x.id, name: st(x.id), n: s.byStatus[x.id] })),
   ];
   const arch = d.archived.filter((o) => o.periodId === period.id);
@@ -188,30 +188,8 @@ function PeriodView({ d, period, me, filter, setFilter, text, setText, open }: {
           </Button>
         </div>
       )}
-      {/* 2. Bir qarashda: nechta, nechtasi tayyor, to'lov */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={L('Vazifalar', 'Задачи')} value={s.total} sub={pn} />
-        <Stat label={L('Tayyor', 'Готово')} value={s.done} sub={s.total ? `${Math.round((s.done / s.total) * 100)}%` : '—'}><Meter value={s.total ? s.done / s.total : 0} className="mt-2" /></Stat>
-        <Stat label={L('Ishda', 'В работе')} value={s.open} warn={s.byStatus.fix > 0}
-          sub={s.byStatus.fix ? L(`${s.byStatus.fix} ta tuzatishda`, `на правках: ${s.byStatus.fix}`) : s.byStatus.new ? L(`${s.byStatus.new} ta yangi`, `новых: ${s.byStatus.new}`) : L('hammasi joyida', 'всё в порядке')} />
-        <Stat label={L('To‘lov qoldig‘i', 'Остаток оплаты')} value={s.price ? som(s.left) : '—'} sub={s.price ? `${L('dan', 'из')} ${som(s.price)}` : L('summa kiritilmagan', 'сумма не указана')} warn={s.left > 0} />
-      </div>
-
-      <Payments period={period} pays={pays} price={s.price} paid={s.paid} left={s.left} pending={s.pending} me={me} />
-
-      {!me.tgLinked && me.via === 'session' && (
-        <Card className="flex flex-wrap items-center gap-3 border-dashed">
-          <Send size={20} className="text-accent-text" />
-          <div className="min-w-0 flex-1">
-            <b className="block text-[14px]">{L('Vazifani Telegram orqali yuborish', 'Отправка задач через Telegram')}</b>
-            <span className="text-[13px] text-muted">{L('Botni bir marta ulang — keyin ssenariyni botga yuborsangiz, shu yerda vazifa bo‘lib chiqadi. Video tayyor bo‘lsa, bot xabar beradi.', 'Подключите бота один раз — после этого сценарий, отправленный боту, появится здесь как задача. Когда видео будет готово, бот сообщит.')}</span>
-          </div>
-          <TelegramLink />
-        </Card>
-      )}
-
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        {/* 3. Vazifalar ro'yxati */}
+        {/* 2. Vazifalar ro'yxati — sahifaning eng tepasida */}
         <Card className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="card-title mr-1">{L('Vazifalar', 'Задачи')}</h2>
@@ -270,6 +248,14 @@ function PeriodView({ d, period, me, filter, setFilter, text, setText, open }: {
         </Card>
 
         <div className="grid content-start gap-4">
+          {/* 3. Bir qarashda: nechta, nechtasi tayyor, to'lov */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-2">
+            <Stat label={L('Vazifalar', 'Задачи')} value={s.total} sub={pn} />
+            <Stat label={L('Tayyor', 'Готово')} value={s.done} sub={s.total ? `${Math.round((s.done / s.total) * 100)}%` : '—'}><Meter value={s.total ? s.done / s.total : 0} className="mt-2" /></Stat>
+            <Stat label={L('Ishda', 'В работе')} value={s.open} warn={s.byStatus.fix > 0}
+              sub={s.byStatus.fix ? L(`${s.byStatus.fix} ta tuzatishda`, `на правках: ${s.byStatus.fix}`) : s.byStatus.new ? L(`${s.byStatus.new} ta yangi`, `новых: ${s.byStatus.new}`) : L('hammasi joyida', 'всё в порядке')} />
+            <Stat label={L('To‘lov qoldig‘i', 'Остаток оплаты')} value={s.price ? som(s.left) : '—'} sub={s.price ? `${L('dan', 'из')} ${som(s.price)}` : L('summa kiritilmagan', 'сумма не указана')} warn={s.left > 0} />
+          </div>
           <Card>
             <CardHead title={L('Yo‘nalishlar bo‘yicha', 'По направлениям')} />
             {!s.byDirection.length ? <Empty>{L('Hali vazifa yo‘q', 'Задач пока нет')}</Empty> : (
@@ -286,6 +272,20 @@ function PeriodView({ d, period, me, filter, setFilter, text, setText, open }: {
           </Card>
         </div>
       </div>
+
+      {/* 4. To'lovlar */}
+      <Payments period={period} pays={pays} price={s.price} paid={s.paid} left={s.left} pending={s.pending} me={me} />
+
+      {!me.tgLinked && me.via === 'session' && (
+        <Card className="flex flex-wrap items-center gap-3 border-dashed">
+          <Send size={20} className="text-accent-text" />
+          <div className="min-w-0 flex-1">
+            <b className="block text-[14px]">{L('Vazifani Telegram orqali yuborish', 'Отправка задач через Telegram')}</b>
+            <span className="text-[13px] text-muted">{L('Botni bir marta ulang — keyin ssenariyni botga yuborsangiz, shu yerda vazifa bo‘lib chiqadi. Video tayyor bo‘lsa, bot xabar beradi.', 'Подключите бота один раз — после этого сценарий, отправленный боту, появится здесь как задача. Когда видео будет готово, бот сообщит.')}</span>
+          </div>
+          <TelegramLink />
+        </Card>
+      )}
     </>
   );
 }
