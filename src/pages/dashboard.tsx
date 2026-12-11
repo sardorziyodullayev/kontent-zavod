@@ -241,7 +241,7 @@ function Upcoming({ state, now }: { state: State; now: number }) {
   );
 }
 
-function Recent({ state, now }: { state: State; now: number }) {
+function Recent({ state, now, wide }: { state: State; now: number; wide?: boolean }) {
   const list = allPosts(state).filter(({ p }) => p.status === 'published').sort((a, b) => b.p.publishedAt! - a.p.publishedAt!).slice(0, 8);
   return (
     <Card>
@@ -254,7 +254,7 @@ function Recent({ state, now }: { state: State; now: number }) {
             {list.map(({ v, p }) => { const s = postStats(p, now); return (
               <tr key={p.id} className="click" onClick={() => openVideo(v.id)}>
                 <td className="whitespace-nowrap">{relDay(p.publishedAt!, now)}, {fmtTime(p.publishedAt!)}</td><td><PChips ids={[p.platform]} /></td>
-                <td><span className="block max-w-[170px] truncate font-medium 2xl:max-w-[280px]">{v.title}</span></td><td className="r">{fmtNum(s.views)}</td><td className="r">+{fmtNum(s.subs)}</td>
+                <td><span className={cn('block truncate font-medium', wide ? 'max-w-[520px]' : 'max-w-[170px] 2xl:max-w-[280px]')}>{v.title}</span></td><td className="r">{fmtNum(s.views)}</td><td className="r">+{fmtNum(s.subs)}</td>
               </tr>
             ); })}
           </tbody>
@@ -338,7 +338,7 @@ export function DashboardPage() {
       {(planned || published) && (
         <div className={cn('grid items-start gap-4', planned && published && 'lg:grid-cols-2')}>
           {planned && <Upcoming state={state} now={now} />}
-          {published && <Recent state={state} now={now} />}
+          {published && <Recent state={state} now={now} wide={!planned} />}
         </div>
       )}
       {results ? (
