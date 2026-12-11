@@ -1,9 +1,9 @@
 // Interfeys holati (drawer, modal, filtrlar) — kichik tashqi store, useSyncExternalStore orqali.
 import { useSyncExternalStore } from 'react';
-import type { PlatformId } from '@/core';
+import { isBrand, type BrandId, type PlatformId, type Scope } from '@/core';
 import { ls } from './utils';
 
-export type Modal = { type: 'new' } | { type: 'schedule'; date?: number; videoId?: string } | null;
+export type Modal = { type: 'new'; brand?: BrandId } | { type: 'schedule'; date?: number; videoId?: string } | null;
 export type Period = 7 | 30 | 90;
 
 interface UI {
@@ -13,12 +13,15 @@ interface UI {
   menu: boolean;
   period: Period;
   pf: 'all' | PlatformId;
+  /** qaysi kanal ko'rinyapti (hamma sahifada bir xil, brauzerda eslab qolinadi) */
+  scope: Scope;
   hidden: Record<string, boolean>;
   theme: 'dark' | 'light';
 }
 
+const savedScope = ls.get('kz-kanal');
 let state: UI = {
-  drawer: null, modal: null, palette: false, menu: false, period: 30, pf: 'all', hidden: {},
+  drawer: null, modal: null, palette: false, menu: false, period: 30, pf: 'all', scope: isBrand(savedScope) ? savedScope : 'all', hidden: {},
   theme: (document.documentElement.dataset.theme as 'dark' | 'light') ?? 'light',
 };
 const subs = new Set<() => void>();
@@ -33,6 +36,10 @@ export function useUI<T>(sel: (s: UI) => T): T {
 
 export const openVideo = (id: string, section?: 'script' | 'ready') => setUI({ drawer: { id, section }, palette: false });
 export const openModal = (modal: Modal) => setUI({ modal, palette: false });
+export function setScope(scope: Scope) {
+  ls.set('kz-kanal', scope);
+  setUI({ scope, pf: 'all' });
+}
 export const pfList = (pf: UI['pf'], all: PlatformId[]) => (pf === 'all' ? all : [pf]);
 
 export function setTheme(t: 'dark' | 'light' | 'system') {

@@ -1,5 +1,6 @@
 // Ertalabki hisobot: egasiga Telegram orqali yuboriladigan qisqa xulosa (HTML parse_mode). Toza funksiya.
 import type { State } from './types';
+import { brandPrefix } from './brands';
 import { DAY, STAGES, pname } from './constants';
 import { alerts } from './analytics';
 import { awaitingApproval } from './bot';
@@ -19,7 +20,7 @@ export function buildDigest(state: State, now: number): string {
   if (!todays.length) L.push('Hech narsa rejalashtirilmagan.');
   for (const { v, p } of todays) {
     const r = readiness(v);
-    L.push(`${fmtTime(p.scheduledAt)} · ${pname(p.platform)} — ${esc(v.title)} ${r >= 1 ? '✅' : `⚠️ ${Math.round(r * 100)}% tayyor`}`);
+    L.push(`${fmtTime(p.scheduledAt)} · ${pname(p.platform)} — ${brandPrefix(v)}${esc(v.title)} ${r >= 1 ? '✅' : `⚠️ ${Math.round(r * 100)}% tayyor`}`);
   }
 
   const yday = posts.filter(({ p }) => p.status === 'published' && p.publishedAt && p.publishedAt >= today - DAY && p.publishedAt < today);
@@ -28,7 +29,7 @@ export function buildDigest(state: State, now: number): string {
     for (const { v, p } of yday) {
       const views = postStats(p, now).views;
       const name = p.url ? `<a href="${esc(p.url)}">${esc(v.title)}</a>` : esc(v.title);
-      L.push(`${pname(p.platform)} — ${name}${views ? ` · ${fmtNum(views)} ko‘rish` : ''}`);
+      L.push(`${pname(p.platform)} — ${brandPrefix(v)}${name}${views ? ` · ${fmtNum(views)} ko‘rish` : ''}`);
     }
   }
 
@@ -45,7 +46,7 @@ export function buildDigest(state: State, now: number): string {
   const waiting = awaitingApproval(state);
   if (waiting.length) L.push(`⏸ <b>Tasdiq kutmoqda:</b> ${waiting.length} ta — /tasdiq`);
   const next = state.videos.find((v) => ['idea', 'script', 'production', 'editing'].includes(v.status) && !waiting.includes(v));
-  if (next) L.push(`▶️ <b>Navbatdagi ish:</b> ${esc(next.title)}${next.notes ? ` (${esc(next.notes.split('\n')[0])})` : ''}`);
+  if (next) L.push(`▶️ <b>Navbatdagi ish:</b> ${brandPrefix(next)}${esc(next.title)}${next.notes ? ` (${esc(next.notes.split('\n')[0])})` : ''}`);
 
   const al = alerts(state, now).slice(0, 4);
   if (al.length) {

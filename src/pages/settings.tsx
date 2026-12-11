@@ -1,5 +1,7 @@
 import { Download, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { allPosts, fmtDate, fmtTime, toCSV, type State } from '@/core';
+import { ask } from '@/components/ask';
+import { toast } from '@/components/toast';
 import { BackupCard, ProfileCard, UsersCard } from '@/components/profile';
 import { useAppState } from '@/components/shell';
 import { useMe } from '@/lib/data';
@@ -10,7 +12,7 @@ import { setTheme } from '@/lib/ui';
 import { download, ls, today } from '@/lib/utils';
 
 export function SettingsPage() {
-  const { state, mode } = useAppState();
+  const { full: state, mode } = useAppState();
   const { data: me } = useMe();
   const act = useAct();
   const replace = useReplaceState();
@@ -60,12 +62,14 @@ export function SettingsPage() {
               try {
                 const data = JSON.parse(await file.text()) as State;
                 if (!Array.isArray(data.videos)) throw new Error('Fayl formati noto‘g‘ri');
+                if (!(await ask(`Fayldagi ${data.videos.length} ta video hozirgi ma’lumotlar o‘rniga yozilsinmi?`, { danger: true, ok: 'Almashtirish' }))) return;
                 await replace(data);
-              } catch (err) { alert((err as Error).message); }
+                toast('Ma’lumotlar yuklandi');
+              } catch (err) { toast((err as Error).message, 'error'); } finally { e.target.value = ''; }
             }} />
           </label>
-          <Button variant="danger" onClick={() => confirm('Barcha videolar, postlar va statistika o‘chirilsinmi? Avval JSON eksport qilib oling.') && replace('empty')}><Trash2 size={16} />Hammasini tozalash</Button>
-          {mode === 'demo' && <Button variant="danger" onClick={() => confirm('Barcha ma’lumotlar demo holatiga qaytarilsinmi?') && replace('reset')}><RefreshCw size={16} />Demo ma’lumotlarni tiklash</Button>}
+          <Button variant="danger" onClick={async () => (await ask('Hamma kanallardagi barcha videolar, postlar va statistika o‘chirilsinmi? Avval JSON eksport qilib oling.', { danger: true, ok: 'Hammasini o‘chirish' })) && replace('empty')}><Trash2 size={16} />Hammasini tozalash</Button>
+          {mode === 'demo' && <Button variant="danger" onClick={async () => (await ask('Barcha ma’lumotlar demo holatiga qaytarilsinmi?', { ok: 'Tiklash' })) && replace('reset')}><RefreshCw size={16} />Demo ma’lumotlarni tiklash</Button>}
         </div>
         <p className="mt-3 text-[12.5px] text-muted">Videolar: {state.videos.length} · Postlar: {allPosts(state).length}{state.updatedAt ? ` · Oxirgi yangilanish: ${fmtDate(state.updatedAt)} ${fmtTime(state.updatedAt)}` : ''}</p>
       </Card>

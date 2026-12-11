@@ -2,8 +2,9 @@
 import { Command } from 'cmdk';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
-import { stageName, toCSV, type State } from '@/core';
-import { openModal, openVideo, setTheme, setUI, useUI } from '@/lib/ui';
+import { BRANDS, bname, stageName, toCSV, type State } from '@/core';
+import { BrandMark } from './brand';
+import { openModal, openVideo, setScope, setTheme, setUI, useUI } from '@/lib/ui';
 import { download, today } from '@/lib/utils';
 import { NAV } from './nav';
 
@@ -38,13 +39,15 @@ export function CommandPalette({ state }: { state: State }) {
         <Command.Group heading="Amallar" className="text-xs text-muted [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5">
           <Command.Item className={`${item} text-sm text-ink`} onSelect={() => run(() => openModal({ type: 'new' }))}>Yangi video yaratish<span className="ml-auto text-xs text-muted">N</span></Command.Item>
           <Command.Item className={`${item} text-sm text-ink`} onSelect={() => run(() => openModal({ type: 'schedule' }))}>Video rejalashtirish</Command.Item>
+          <Command.Item value="Kanal: Hammasi" className={`${item} text-sm text-ink`} onSelect={() => run(() => setScope('all'))}>Hamma kanallarni ko‘rsatish</Command.Item>
+          {BRANDS.map((b) => <Command.Item key={b.id} value={`Kanal: ${b.name}`} className={`${item} text-sm text-ink`} onSelect={() => run(() => setScope(b.id))}><BrandMark id={b.id} size={18} />Faqat {b.name}</Command.Item>)}
           <Command.Item className={`${item} text-sm text-ink`} onSelect={() => run(() => setTheme(theme === 'dark' ? 'light' : 'dark'))}>Mavzuni almashtirish (qorong‘i / yorug‘)</Command.Item>
           <Command.Item className={`${item} text-sm text-ink`} onSelect={() => run(() => download(`kontent-zavod-${today()}.csv`, '﻿' + toCSV(state, Date.now()), 'text/csv;charset=utf-8'))}>CSV eksport</Command.Item>
         </Command.Group>
         <Command.Group heading="Videolar" className="text-xs text-muted [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5">
           {state.videos.map((v) => (
-            <Command.Item key={v.id} value={`${v.title} ${v.id}`} className={`${item} text-sm text-ink`} onSelect={() => run(() => openVideo(v.id))}>
-              <span className="truncate">{v.title}</span><span className="ml-auto shrink-0 text-xs text-muted">{stageName(v.status)}</span>
+            <Command.Item key={v.id} value={`${v.title} ${bname(v.brand)} ${v.id}`} className={`${item} text-sm text-ink`} onSelect={() => run(() => openVideo(v.id))}>
+              <BrandMark id={v.brand} size={18} /><span className="truncate">{v.title}</span><span className="ml-auto shrink-0 text-xs text-muted">{stageName(v.status)}</span>
             </Command.Item>
           ))}
         </Command.Group>

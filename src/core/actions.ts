@@ -1,12 +1,13 @@
 // Amallar: panel, server va worker bir xil amallarni ishlatadi. Holat joyida o'zgaradi.
-import { CHECKLIST, PLATFORM_IDS, TOPICS, pname, stageName } from './constants';
+import { bname, brandOf, isAuto, isBrand } from './brands';
+import { CHECKLIST, PLATFORM_IDS, pname, stageName } from './constants';
 import { fmtDate, fmtTime } from './format';
 import { emptyChecklist, emptyScript, followersAt, log, readiness, tick } from './model';
-import type { ChecklistKey, ExtChannel, Format, Goals, PlatformId, Post, Script, Stage, State, Stats, Video, Workspace } from './types';
+import type { BrandId, ChecklistKey, ExtChannel, Format, Goals, PlatformId, Post, Script, Stage, State, Stats, Video, Workspace } from './types';
 
 export type Action =
-  | { type: 'video.create'; payload: { title?: string; topic?: string; format?: Format; duration?: number; status?: Stage; owner?: string; hook?: string; notes?: string } }
-  | { type: 'video.update'; payload: { id: string; patch: Partial<Pick<Video, 'title' | 'topic' | 'format' | 'duration' | 'notes' | 'owner'>> & { script?: Partial<Script> } } }
+  | { type: 'video.create'; payload: { title?: string; brand?: BrandId; topic?: string; format?: Format; duration?: number; status?: Stage; owner?: string; hook?: string; notes?: string } }
+  | { type: 'video.update'; payload: { id: string; patch: Partial<Pick<Video, 'title' | 'brand' | 'topic' | 'format' | 'duration' | 'notes' | 'owner'>> & { script?: Partial<Script> } } }
   | { type: 'video.move'; payload: { id: string; status: Stage } }
   | { type: 'video.check'; payload: { id: string; key: ChecklistKey; value: boolean } }
   | { type: 'video.delete'; payload: { id: string } }
@@ -44,9 +45,11 @@ export function applyAction(state: State, action: Action, now = Date.now()): unk
   switch (action.type) {
     case 'video.create': {
       const a = action.payload;
-      const topic = a.topic && TOPICS.includes(a.topic) ? a.topic : TOPICS[0];
+      const brand = isBrand(a.brand) ? a.brand : 'pixelmind';
+      const topics = brandOf(brand).topics;
+      const topic = a.topic && topics.includes(a.topic) ? a.topic : topics[0];
       const v: Video = {
-        id: 'v' + state.nextId.v++, title: (a.title || 'Nomsiz video').slice(0, 140), topic, format: a.format === 'long' ? 'long' : 'short', duration: Number(a.duration) || 45,
+        id: 'v' + state.nextId.v++, brand, title: (a.title || 'Nomsiz video').slice(0, 140), topic, format: a.format === 'long' ? 'long' : 'short', duration: Number(a.duration) || 45,
         status: a.status ?? 'idea', createdAt: now, owner: a.owner || 'Sardor', checklist: emptyChecklist(),
         script: { ...emptyScript(topic), hook: a.hook ?? '' }, notes: a.notes ?? '', posts: [],
       };
@@ -57,7 +60,16 @@ export function applyAction(state: State, action: Action, now = Date.now()): unk
     case 'video.update': {
       const { id, patch } = action.payload;
       const v = V(id);
-      const { script, ...rest } = patch;
+      const { script, brand, ...rest } = patch;
+      if (brand !== undefined && brand !== v.brand) {
+        if (!isBrand(brand)) throw new ActionError('Kanal topilmadi: ' + String(brand));
+        // rejasi bor video boshqa kanalga o'tsa, worker uni noto'g'ri akkauntga joylashi mumkin edi
+        if (v.posts.length) throw new ActionError('Kanalni almashtirishdan oldin joylashlarni (reja) olib tashlang');
+        const wasDefault = !v.script.hashtags || v.script.hashtags === emptyScript(v.topic).hashtags;
+        v.brand = brand;
+        if (!brandOf(brand).topics.includes(v.topic)) v.topic = brandOf(brand).topics[0];
+        if (wasDefault) v.script = { ...v.script, hashtags: emptyScript(v.topic).hashtags };
+      }
       Object.assign(v, rest);
       if (script) v.script = { ...v.script, ...script };
       return v;
@@ -122,6 +134,7 @@ export function applyAction(state: State, action: Action, now = Date.now()): unk
     }
     case 'post.publishNow': {
       const { v, p } = P(action.payload.postId);
+      if (!isAuto(v)) throw new ActionError(`${bname(v.brand)} akkaunti ulanmagan: videoni o‘zingiz joylang va «Joyladim» tugmasi bilan havolasini kiriting`);
       p.scheduledAt = now - 1000;
       CHECKLIST.forEach((c) => (v.checklist[c.id] = true));
       // haqiqiy rejim: vaqti hozirga suriladi, worker bir daqiqa ichida haqiqiy platformaga yuboradi
@@ -143,7 +156,7 @@ export function applyAction(state: State, action: Action, now = Date.now()): unk
       p.error = null;
       p.model = null;
       if (v.posts.every((x) => x.status !== 'scheduled')) v.status = 'published';
-      log(state, now, 'publish', `“${v.title}” ${pname(p.platform)}’ga joylandi (worker)`);
+      log(state, now, 'publish', `“${v.title}” ${pname(p.platform)}’ga joylandi`);
       return p;
     }
     case 'post.failed': {

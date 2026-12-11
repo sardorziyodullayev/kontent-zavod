@@ -1,5 +1,6 @@
 // Ma'lumot qatlami: server bo'lsa API, bo'lmasa (GitHub Pages) brauzer xotirasidagi demo.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from '@/components/toast';
 import { useEffect, useState } from 'react';
 import { applyAction, emptyState, seed, tick, type Action, type State } from '@/core';
 import type { Me, NarxtopData } from '@/core/narxtop';
@@ -35,9 +36,13 @@ const authHeader = (): Record<string, string> => {
 export const saveToken = (t: string) => ls.set(LS_TOKEN, t.trim());
 export const logout = () => ls.del(LS_TOKEN);
 
+/** Server tirikmi (ServerDown ekrani shu bilan kutadi). */
+export const serverAlive = () => fetch(`${API}/health`, { cache: 'no-store' }).then((r) => r.ok, () => false);
+
 let detected: Mode | null = null;
 async function fetchState(): Promise<AppData> {
   if (detected !== 'demo') {
+    let failed = false;
     // 404 yoki JSON bo'lmagan javob — statik hosting (demo). Tarmoq xatosi/5xx — server hali ishga tushmoqda, qayta urinamiz.
     for (let attempt = 0; attempt < 5; attempt++) {
       let transient = false;
@@ -51,10 +56,12 @@ async function fetchState(): Promise<AppData> {
         if (e instanceof AuthError) throw e;
         transient = true;
       }
+      failed = transient;
       if (!transient) break;
       await new Promise((ok) => setTimeout(ok, 800));
     }
-    if (detected === 'server') throw new Error('Server bilan aloqa uzildi');
+    // server bir marta javob bergan yoki vaqtincha ishlamayapti (5xx, tarmoq) — hech qachon soxta demo ma'lumot ko'rsatmaymiz
+    if (detected === 'server' || failed) throw new Error('Server bilan aloqa yo‘q');
     detected = 'demo';
   }
   return loadDemo();
@@ -69,25 +76,53 @@ async function request<T>(path: string, body: unknown): Promise<T> {
 }
 
 export const useAppData = () =>
-  useQuery({ queryKey: ['state'], queryFn: fetchState, retry: (n, e) => !(e instanceof AuthError) && n < 3, refetchInterval: 60_000, staleTime: 20_000, refetchOnWindowFocus: true });
+  useQuery({ queryKey: ['state'], queryFn: fetchState, retry: (n, e) => !(e instanceof AuthError) && n < 1, refetchInterval: (q) => (q.state.data ? 60_000 : false), staleTime: 20_000, refetchOnWindowFocus: true });
+
+/** Natijasi oldindan ma'lum amallar: ekranda darhol ko'rinadi, server javobini kutmaydi (xato bo'lsa qaytariladi). */
+const INSTANT = new Set<Action['type']>(['video.update', 'video.move', 'video.check', 'video.delete', 'post.reschedule', 'post.remove', 'post.retry', 'post.published', 'platform.update', 'goals.update', 'workspace.update']);
+const DONE: Partial<Record<Action['type'], string>> = {
+  'video.create': 'Video qo‘shildi', 'video.delete': 'Video o‘chirildi', 'post.schedule': 'Rejaga qo‘shildi', 'post.reschedule': 'Vaqt o‘zgardi', 'post.remove': 'Rejadan olindi',
+  'post.retry': '15 daqiqadan keyin qayta uriniladi', 'post.publishNow': 'Joylash navbatiga qo‘yildi', 'post.published': 'Joylangan deb belgilandi', 'goals.update': 'Maqsadlar saqlandi', 'workspace.update': 'Saqlandi',
+};
 
 /** Amal bajaradi va yangi holatni keshga yozadi. Natija (masalan yangi video) qaytariladi. */
 export function useAct() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ['act'],
+    onMutate: async (action: Action) => {
+      if (!INSTANT.has(action.type)) return undefined;
+      await qc.cancelQueries({ queryKey: ['state'] });
+      const prev = qc.getQueryData<AppData>(['state']);
+      if (!prev) return undefined;
+      const s = structuredClone(prev.state);
+      try { applyAction(s, action, Date.now()); } catch { return undefined; }
+      qc.setQueryData<AppData>(['state'], { ...prev, state: s });
+      return { prev };
+    },
+    onError: (e, _a, ctx) => {
+      if (ctx?.prev) { qc.setQueryData(['state'], ctx.prev); void qc.invalidateQueries({ queryKey: ['state'] }); }
+      toast(e instanceof Error ? e.message : 'Xato', 'error');
+    },
     mutationFn: async (action: Action): Promise<{ data: AppData; result: unknown }> => {
       const cur = qc.getQueryData<AppData>(['state']);
       if (cur?.mode === 'server') {
         const j = await request<{ state: State; result: unknown }>('/action', action);
         return { data: { mode: 'server', state: j.state }, result: j.result };
       }
-      const s = structuredClone(cur?.state ?? loadDemo().state);
+      // ekrandagi holatga amal allaqachon qo'llangan bo'lishi mumkin (onMutate), shuning uchun saqlangan nusxadan boshlaymiz
+      const s = loadDemo().state;
       tick(s, Date.now());
       const result = applyAction(s, action, Date.now());
       ls.set(LS_STATE, JSON.stringify(s));
       return { data: { mode: 'demo', state: s }, result };
     },
-    onSuccess: ({ data }) => qc.setQueryData(['state'], data),
+    onSuccess: ({ data }, action) => {
+      // ketma-ket bosilgan amallarda faqat oxirgi javob ekranga yoziladi: oraliq javob yangi bosishni orqaga qaytarmasin
+      if (qc.isMutating({ mutationKey: ['act'] }) <= 1) qc.setQueryData(['state'], data);
+      const done = DONE[action.type];
+      if (done) toast(done);
+    },
   });
 }
 
@@ -171,10 +206,11 @@ export type MeInfo = Me & { via: 'session' | 'token' | 'local' };
 /** Kim kirgan. Demo (statik hosting) da null — panel odatdagidek ishlaydi. */
 export const useMe = () =>
   useQuery({
-    queryKey: ['me'], staleTime: 5 * 60_000, retry: (n, e) => !(e instanceof AuthError) && n < 3,
+    queryKey: ['me'], staleTime: 5 * 60_000, retry: (n, e) => !(e instanceof AuthError) && n < 2,
     queryFn: async (): Promise<MeInfo | null> => {
       let r: Response;
       try { r = await fetch(`${API}/me`, { cache: 'no-store', headers: authHeader() }); } catch { return null; }
+      if (r.status >= 500) throw new Error('Server bilan aloqa yo‘q');
       if (r.status === 401) throw new AuthError(ls.get(LS_TOKEN) ? 'Login yoki parol eskirgan, qayta kiring' : undefined);
       const j = r.ok ? await r.json().catch(() => null) : null;
       return j && typeof j.role === 'string' ? j : null;

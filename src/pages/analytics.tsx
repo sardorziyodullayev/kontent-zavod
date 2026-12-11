@@ -1,8 +1,8 @@
 import { CalendarDays, Clock, Film, Sparkles, TrendingUp, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
-  DAY, DOW_NAMES, DOW_SHORT, FORMATS, PLATFORMS, PLATFORM_IDS, SLOTS, TOPICS, allPosts, dayStart, engagement, fmtDate, fmtFull, fmtNum, fmtTime, followersAt,
-  insights, pct, pname, postStats, slotLabel, slotMatrix, type Insight, type PlatformId,
+  DAY, DOW_NAMES, DOW_SHORT, FORMATS, PLATFORMS, PLATFORM_IDS, ALL_TOPICS, SLOTS, allPosts, brandOf, dayStart, engagement, fmtDate, fmtFull, fmtNum, fmtTime, followersAt,
+  insights, videoStats, pct, pname, postStats, slotLabel, slotMatrix, type Insight, type PlatformId,
 } from '@/core';
 import { BarRow, MiniStat, Pf, pcolor } from '@/components/bits';
 import { MultiLine } from '@/components/line-chart';
@@ -10,7 +10,7 @@ import { useAppState } from '@/components/shell';
 import { Card, CardHead, Empty } from '@/components/ui/primitives';
 import { useNow } from '@/lib/data';
 import { openVideo, pfList, useUI } from '@/lib/ui';
-import { PeriodFilters } from './dashboard';
+import { EmptyState, PeriodFilters } from './dashboard';
 
 const IIC: Record<Insight['kind'], typeof Clock> = { time: Clock, topic: Sparkles, subs: TrendingUp, format: Film, hook: Zap, cadence: CalendarDays };
 
@@ -24,7 +24,7 @@ function Heatmap({ now }: { now: number }) {
   return (
     <Card>
       <CardHead title="Qachon joylash kerak" sub="medianaga nisbatan, 2 soatlik bloklar" right={
-        <select className="input !h-[34px] !w-auto" aria-label="Platforma" value={pf} onChange={(e) => setPf(e.target.value as typeof pf)}>
+        <select className="input !h-9 !w-auto" aria-label="Platforma" value={pf} onChange={(e) => setPf(e.target.value as typeof pf)}>
           <option value="all">Barcha platformalar</option>{PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>} />
       <div className="grid grid-cols-[34px_repeat(9,minmax(0,1fr))] gap-[3px] text-[11px]" role="table" aria-label="Kun va soat bo‘yicha natija">
@@ -46,14 +46,15 @@ function Heatmap({ now }: { now: number }) {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
         <span>past</span><span className="flex gap-0.5">{[1, 2, 3, 4, 5, 6].map((i) => <i key={i} className="h-2 w-[22px] rounded-sm" style={{ background: `var(--seq-${i})` }} />)}</span><span>yuqori</span>
-        <span className="ml-auto text-ink-2">{tip ?? 'Katakka olib boring — tafsilot'}</span>
       </div>
+      {/* tafsilot qatori joyi doim band: matn uzun-qisqa bo'lsa ham karta balandligi o'zgarmaydi */}
+      <p className="mt-2 h-5 truncate text-[12.5px] text-ink-2 max-sm:hidden">{tip ?? 'Katakka olib boring, tafsiloti shu yerda chiqadi'}</p>
     </Card>
   );
 }
 
 export function AnalyticsPage() {
-  const { state } = useAppState();
+  const { state, scope } = useAppState();
   const now = useNow(60_000);
   const period = useUI((s) => s.period);
   const pf = useUI((s) => s.pf);
@@ -70,17 +71,20 @@ export function AnalyticsPage() {
     return {
       posts,
       fmt: FORMATS.map((f) => ({ ...f, ...agg(posts.filter((x) => x.v.format === f.id)) })),
-      topics: TOPICS.map((t) => ({ t, ...agg(posts.filter((x) => x.v.topic === t)) })).sort((a, b) => b.avg - a.avg),
+      topics: (scope === 'all' ? ALL_TOPICS : brandOf(scope).topics).map((t) => ({ t, ...agg(posts.filter((x) => x.v.topic === t)) })).filter((x) => x.n > 0).sort((a, b) => b.avg - a.avg),
       conv: PLATFORMS.filter((p) => pfs.includes(p.id)).map((p) => ({ ...p, ...agg(posts.filter((x) => x.p.platform === p.id)) })),
       top: [...posts].sort((a, b) => b.s.views - a.s.views).slice(0, 10),
       fol: { labels: fdays.map((x) => fmtDate(x)), series: pfs.map((id) => ({ id, name: pname(id), color: pcolor(id), values: fdays.map((x) => followersAt(state, id, x)) })) },
       ins: insights(state, now),
     };
-  }, [state, now, period, pf]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state, scope, now, period, pf]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tmax = Math.max(1, ...d.topics.map((x) => x.avg));
   const cmax = Math.max(1, ...d.conv.map((x) => x.subs1k));
 
+  if (!state.videos.some((v) => videoStats(v.posts, now).views > 0)) return (
+    <Card><EmptyState title="Tahlil uchun joylangan video kerak" text="Birinchi videolar chiqib, ko‘rishlar yig‘ilgach, bu yerda eng yaxshi vaqt, mavzu va format bo‘yicha xulosalar paydo bo‘ladi." /></Card>
+  );
   return (
     <>
       <div className="mb-4"><PeriodFilters count={`${d.posts.length} ta post tahlil qilindi`} /></div>
@@ -111,6 +115,7 @@ export function AnalyticsPage() {
         <Heatmap now={now} />
         <Card>
           <CardHead title="Mavzular" sub="o‘rtacha ko‘rish / post" />
+          {!d.topics.length && <Empty>Bu davrda joylangan video yo‘q</Empty>}
           <div className="grid gap-3">{d.topics.map((x) => <BarRow key={x.t} labelWidth={130} label={x.t} value={x.avg} max={tmax} display={fmtNum(x.avg)} color="var(--seq-4)" title={`${x.n} ta post · ${x.subs1k.toFixed(1)} obunachi / 1000 ko‘rish`} />)}</div>
           <CardHead className="mt-[22px]" title="Obunachiga aylanish" sub="har 1000 ko‘rishga yangi obunachi" />
           <div className="grid gap-3">{d.conv.map((c) => <BarRow key={c.id} label={<Pf id={c.id} />} value={c.subs1k} max={cmax} display={c.subs1k.toFixed(1)} color={pcolor(c.id)} />)}</div>

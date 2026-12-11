@@ -1,5 +1,6 @@
 export * from './types';
 export * from './constants';
+export * from './brands';
 export * from './format';
 export * from './model';
 export * from './analytics';

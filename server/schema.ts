@@ -4,6 +4,7 @@ import type { ChecklistKey, GrowthModel, Script, Snapshot } from '../src/core/ty
 export const videos = sqliteTable('videos', {
   id: text('id').primaryKey(),
   ord: integer('ord').notNull(),
+  brand: text('brand', { enum: ['pixelmind', 'ongora', 'negalab'] }).notNull().default('pixelmind'),
   title: text('title').notNull(),
   topic: text('topic').notNull(),
   format: text('format', { enum: ['short', 'long'] }).notNull(),

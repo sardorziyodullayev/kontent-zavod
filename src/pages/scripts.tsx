@@ -1,15 +1,16 @@
 // Ishlab chiqarish liniyasi: dnd-kit bilan sudrab o'tkaziladigan kanban.
-import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Eye, Factory, Plus, Search, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarClock, CalendarPlus, CheckCircle2, Clock, Eye, Factory, Plus, Search, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import { DAY, STAGES, fmtNum, fmtTime, firstPublish, readiness, relDay, stageName, videoStats, type Stage, type Video } from '@/core';
-import { CountUp, PChips } from '@/components/bits';
+import { BRANDS, DAY, STAGES, fmtNum, fmtTime, firstPublish, readiness, relDay, stageName, videoStats, type BrandId, type Stage, type Video } from '@/core';
+import { PChips } from '@/components/bits';
+import { BrandMark } from '@/components/brand';
 import { useAppState } from '@/components/shell';
 import { Button, buttonClass } from '@/components/ui/button';
 import { Card } from '@/components/ui/primitives';
 import { useAct, useNow } from '@/lib/data';
-import { openVideo } from '@/lib/ui';
+import { openModal, openVideo } from '@/lib/ui';
 import { cn } from '@/lib/utils';
 
 /** Kartaning muddat holati: shoshilinch (2 kun ichida, tayyor emas), kechikish xavfi yoki joyida. */
@@ -26,7 +27,7 @@ function CardBody({ v, now }: { v: Video; now: number }) {
   return (
     <>
       <div className="flex items-center gap-1.5 text-[11.5px] text-muted">
-        <span className="truncate">{v.topic}</span>
+        <BrandMark id={v.brand} size={18} /><span className="truncate">{v.topic}</span>
         <span className="shrink-0">·</span>
         <span className="shrink-0">{v.format === 'long' ? 'Uzun' : 'Qisqa'}</span>
         {level === 'crit' && <AlertTriangle size={14} className="ml-auto shrink-0 text-critical-text" aria-label="Muddat yaqin, tayyor emas" />}
@@ -65,15 +66,27 @@ function CardBody({ v, now }: { v: Video; now: number }) {
 
 const cardClass = 'grid gap-2.5 rounded-[18px] border border-[var(--card-border)] bg-surface p-3.5 shadow-card';
 
+/** Sudrashsiz yo'l: bitta tugma bilan keyingi bosqich (telefon va klaviatura uchun ham qulay). */
+const NEXT: Partial<Record<Stage, Stage>> = { idea: 'script', script: 'production', production: 'editing', editing: 'ready' };
+
 function KCard({ v, now }: { v: Video; now: number }) {
+  const act = useAct();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: v.id });
+  const to = NEXT[v.status];
+  const open = () => openVideo(v.id, 'script');
   return (
-    <article ref={setNodeRef} {...listeners} {...attributes} onClick={() => openVideo(v.id, 'script')}
-      className={cn(cardClass, 'lift rise cursor-grab', isDragging && 'opacity-35')}>
-      <CardBody v={v} now={now} />
+    <article className={cn(cardClass, 'lift gap-0 p-0', isDragging && 'opacity-35')}>
+      <div ref={setNodeRef} {...listeners} role="button" tabIndex={attributes.tabIndex} aria-label={`${v.title}: ochish`} onClick={open}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
+        className="grid cursor-pointer touch-manipulation gap-2.5 rounded-[18px] p-3.5 select-none [-webkit-touch-callout:none]">
+        <CardBody v={v} now={now} />
+      </div>
+      {to && <button className={next} onClick={() => act.mutate({ type: 'video.move', payload: { id: v.id, status: to } })}>{stageName(to)}<ArrowRight size={14} /></button>}
+      {v.status === 'ready' && <button className={next} onClick={() => openModal({ type: 'schedule', videoId: v.id })}><CalendarPlus size={14} />Rejalashtirish</button>}
     </article>
   );
 }
+const next = 'flex items-center justify-center gap-1.5 border-t border-line py-2 text-[12.5px] font-medium text-ink-2 rounded-b-[18px] hover:bg-surface-2 hover:text-ink';
 
 function Column({ id, n, name, count, children }: { id: Stage; n: number; name: string; count: number; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -85,16 +98,15 @@ function Column({ id, n, name, count, children }: { id: Stage; n: number; name: 
         <h3 className="text-[14px] font-semibold">{name}</h3>
         <span className="ml-auto rounded-full bg-surface px-2.5 py-0.5 text-[12px] font-semibold tnum shadow-card">{count}</span>
       </header>
-      <div ref={setNodeRef} className={cn('grid max-h-[calc(100vh-292px)] min-h-[150px] sm:min-h-[260px] content-start gap-2.5 overflow-y-auto rounded-[22px] bg-[var(--lane)] p-2', isOver && 'bg-accent-wash outline-2 -outline-offset-2 outline-accent outline-dashed')}>
+      <div ref={setNodeRef} className={cn('grid max-h-[max(420px,calc(100dvh-250px))] min-h-[150px] sm:min-h-[260px] content-start gap-2.5 overflow-y-auto rounded-[22px] bg-[var(--lane)] p-2', isOver && 'bg-accent-wash outline-2 -outline-offset-2 outline-accent outline-dashed')}>
         {children}
-        {!count && <p className="grid min-h-[110px] place-items-center rounded-[18px] border border-dashed border-line-2 px-4 text-center text-[12.5px] text-muted">Kartani shu yerga sudrang</p>}
+        {!count && <p className="grid min-h-[110px] place-items-center rounded-[18px] border border-dashed border-line-2 px-4 text-center text-[12.5px] text-muted">Bo‘sh</p>}
       </div>
     </section>
   );
 }
 
 function Summary({ by, dueSoon }: { by: Record<Stage, Video[]>; dueSoon: number }) {
-  const total = STAGES.reduce((a, s) => a + by[s.id].length, 0) || 1;
   const inWork = by.script.length + by.production.length + by.editing.length;
   const cells = [
     { icon: Factory, label: 'Ishlab chiqarishda', value: inWork, sub: 'ssenariy, ovoz, montaj' },
@@ -110,35 +122,26 @@ function Summary({ by, dueSoon }: { by: Record<Stage, Video[]>; dueSoon: number 
             <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl max-sm:hidden', c.warn ? 'bg-critical/12 text-critical-text' : 'bg-surface-2 text-ink-2')}><c.icon size={18} /></span>
             <div className="min-w-0">
               <div className="truncate text-[12.5px] text-muted">{c.label}</div>
-              <div className="text-[24px] leading-tight font-semibold tracking-[-0.03em] tnum"><CountUp value={c.value} /></div>
+              <div className="text-[24px] leading-tight font-semibold tracking-[-0.03em] tnum">{c.value}</div>
               <div className="hidden truncate text-[11.5px] text-muted sm:block">{c.sub}</div>
             </div>
           </div>
         ))}
-      </div>
-      <div className="border-t border-line px-4 py-3.5 sm:px-5">
-        <div className="flex h-2.5 gap-[3px] overflow-hidden rounded-full" aria-hidden="true">
-          {STAGES.map((s, i) => by[s.id].length > 0 && (
-            <i key={s.id} className="grow-x h-full rounded-full" title={`${s.name}: ${by[s.id].length}`}
-              style={{ flex: by[s.id].length / total, background: s.id === 'published' ? 'var(--accent)' : `color-mix(in oklab, var(--text) ${18 + i * 9}%, transparent)` }} />
-          ))}
-        </div>
-        <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
-          {STAGES.map((s) => <span key={s.id}>{s.name} <b className="font-semibold text-ink tnum">{by[s.id].length}</b></span>)}
-        </div>
       </div>
     </Card>
   );
 }
 
 export function ScriptsPage() {
-  const { state } = useAppState();
+  const { state, scope } = useAppState();
   const now = useNow(60_000);
   const act = useAct();
   const [q, setQ] = useState('');
   const [onlyUrgent, setOnlyUrgent] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const [ideaBrand, setIdeaBrand] = useState<BrandId>('pixelmind');
+  // telefonda: oddiy surish ro'yxatni aylantiradi, kartani bosib turish esa sudrashni boshlaydi
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }));
 
   const all = Object.fromEntries(STAGES.map((s) => [s.id, [] as Video[]])) as Record<Stage, Video[]>;
   for (const v of state.videos) all[v.status].push(v);
@@ -173,10 +176,11 @@ export function ScriptsPage() {
           e.preventDefault();
           const f = e.currentTarget;
           const title = (f.elements.namedItem('title') as HTMLInputElement).value.trim();
-          if (title) act.mutate({ type: 'video.create', payload: { title, status: 'idea' } }, { onSuccess: () => f.reset() });
+          if (title) act.mutate({ type: 'video.create', payload: { title, status: 'idea', brand: scope === 'all' ? ideaBrand : scope } }, { onSuccess: () => f.reset() });
         }}>
-          <input className="input rounded-full! sm:w-[260px]" name="title" placeholder="Yangi g‘oya yozing…" aria-label="Yangi g‘oya" required />
-          <Button type="submit" variant="primary"><Plus size={16} /><span className="max-sm:hidden">G‘oya qo‘shish</span></Button>
+          {scope === 'all' && <select className="input w-auto! shrink-0 rounded-full!" aria-label="G‘oya qaysi kanal uchun" value={ideaBrand} onChange={(e) => setIdeaBrand(e.target.value as BrandId)}>{BRANDS.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
+          <input className="input min-w-0 rounded-full! sm:w-[230px]" name="title" placeholder="Yangi g‘oya yozing…" aria-label="Yangi g‘oya" required />
+          <Button type="submit" variant="primary" aria-label="G‘oya qo‘shish"><Plus size={16} /><span className="max-sm:hidden">G‘oya qo‘shish</span></Button>
         </form>
       </div>
 
@@ -190,10 +194,10 @@ export function ScriptsPage() {
           ))}
         </div>
         <DragOverlay dropAnimation={null}>
-          {dragged && <article className={cn(cardClass, 'w-[270px] rotate-[1.5deg] cursor-grabbing shadow-pop')}><CardBody v={dragged} now={now} /></article>}
+          {dragged && <article className={cn(cardClass, 'w-[270px] cursor-grabbing shadow-pop')}><CardBody v={dragged} now={now} /></article>}
         </DragOverlay>
       </DndContext>
-      <p className="mt-2 text-[12.5px] text-muted">Kartani sudrab keyingi bosqichga o‘tkazing, bosib ssenariyni oching.</p>
+      <p className="mt-2 text-[12.5px] text-muted">Kartani bosib ssenariyni oching. Bosqichni pastdagi tugma yoki sudrash bilan almashtiring (telefonda kartani bosib turing).</p>
       <p className="sr-only">Bosqichlar: {STAGES.map((s) => stageName(s.id)).join(', ')}</p>
     </>
   );

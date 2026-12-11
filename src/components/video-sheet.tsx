@@ -2,28 +2,32 @@
 import { Check, ExternalLink, FileVideo, Link2, Play, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CHECKLIST, DAY, FORMATS, HOUR, OWNERS, PLATFORMS, SCRIPT_TEMPLATES, STAGES, TOPICS, at, fmtDate, fmtDur, fmtFull, fmtNum, fmtTime, forecast, forecastPost,
-  fromInputs, pct, pname, postStats, readiness, relDay, toInputs, videoStats, type Action, type PlatformId, type State, type Video,
+  BRANDS, CHECKLIST, DAY, FORMATS, HOUR, OWNERS, PLATFORMS, SCRIPT_TEMPLATES, STAGES, at, brandOf, isAuto, fmtDate, fmtDur, fmtFull, fmtNum, fmtTime, forecast, forecastPost,
+  fromInputs, pct, pname, postStats, readiness, relDay, scopeState, toInputs, videoStats, type Action, type BrandId, type PlatformId, type State, type Video,
 } from '@/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { deleteMedia, uploadMedia, useAct, useAppData, useMedia, useNow } from '@/lib/data';
 import { setUI, useUI } from '@/lib/ui';
 import { cn } from '@/lib/utils';
+import { ask, askText } from './ask';
+import { toast } from './toast';
+import { BrandMark } from './brand';
 import { MiniStat, Pf, PostTag, pcolor } from './bits';
 import { MultiLine } from './line-chart';
 import { Button, buttonClass } from './ui/button';
 import { Sheet, SheetClose } from './ui/dialog';
 import { Field, Meter } from './ui/primitives';
 
-const sel = 'input !h-[30px] !w-auto';
+const sel = 'input !h-9 min-w-0 sm:!w-auto';
 
 export function VideoSheet({ state }: { state: State }) {
   const drawer = useUI((s) => s.drawer);
   const v = state.videos.find((x) => x.id === drawer?.id);
+  const own = useMemo(() => scopeState(state, v?.brand ?? 'pixelmind'), [state, v?.brand]); // prognoz va eng yaxshi vaqt shu kanal tarixidan
   const close = () => setUI({ drawer: null });
   return (
     <Sheet open={!!v} onClose={close} title="Video tafsilotlari" header={v ? <Header v={v} /> : null}>
-      {v && <Body key={v.id} v={v} state={state} section={drawer?.section} />}
+      {v && <Body key={v.id} v={v} state={own} section={drawer?.section} />}
     </Sheet>
   );
 }
@@ -43,11 +47,15 @@ function Header({ v }: { v: Video }) {
         />
         <SheetClose asChild><Button variant="ghost" size="icon" aria-label="Yopish"><X size={18} /></Button></SheetClose>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+        <span className="flex min-w-0 items-center gap-1.5 max-sm:col-span-2" title={v.posts.length ? 'Kanalni almashtirish uchun avval joylashlarni olib tashlang' : 'Kanal'}>
+          <BrandMark id={v.brand} size={30} />
+          <select className={sel} aria-label="Kanal" value={v.brand} disabled={v.posts.length > 0} onChange={(e) => upd({ brand: e.target.value as BrandId })}>{BRANDS.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+        </span>
         <select className={sel} aria-label="Bosqich" value={v.status} onChange={(e) => act.mutate({ type: 'video.move', payload: { id: v.id, status: e.target.value as Video['status'] } })}>
           {STAGES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <select className={sel} aria-label="Mavzu" value={v.topic} onChange={(e) => upd({ topic: e.target.value })}>{TOPICS.map((t) => <option key={t}>{t}</option>)}</select>
+        <select className={sel} aria-label="Mavzu" value={v.topic} onChange={(e) => upd({ topic: e.target.value })}>{brandOf(v.brand).topics.map((t) => <option key={t}>{t}</option>)}</select>
         <select className={sel} aria-label="Format" value={v.format} onChange={(e) => upd({ format: e.target.value as Video['format'] })}>{FORMATS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
         <select className={sel} aria-label="Mas’ul" value={v.owner} onChange={(e) => upd({ owner: e.target.value })}>{OWNERS.map((o) => <option key={o}>{o}</option>)}</select>
       </div>
@@ -142,12 +150,12 @@ function Body({ v, state, section }: { v: Video; state: State; section?: string 
               </div>
               <div className="flex flex-wrap justify-end gap-1.5">
                 {p.status === 'scheduled' && <>
-                  <Button size="sm" onClick={() => confirm('Hozir joylansinmi? Tayyorlik ro‘yxati to‘liq belgilanadi.') && act.mutate({ type: 'post.publishNow', payload: { postId: p.id } })}><Play size={14} />Hozir</Button>
-                  <Button size="sm" title="O‘zingiz joyladingizmi? Havolasini kiriting" onClick={() => {
-                    const url = prompt(`${pname(p.platform)}dagi post havolasi:`)?.trim();
+                  {isAuto(v) && <Button size="sm" onClick={async () => (await ask('Hozir joylansinmi? Tayyorlik ro‘yxati to‘liq belgilanadi.', { ok: 'Joylash' })) && act.mutate({ type: 'post.publishNow', payload: { postId: p.id } })}><Play size={14} />Hozir joylash</Button>}
+                  <Button size="sm" variant={isAuto(v) ? 'default' : 'primary'} title="O‘zingiz joyladingizmi? Havolasini kiriting" onClick={async () => {
+                    const url = await askText(`Videoni o‘zingiz joylagan bo‘lsangiz, ${pname(p.platform)}dagi havolasini kiriting. Panel uni «joylangan» deb belgilaydi.`, { placeholder: 'https://…', type: 'url', ok: 'Belgilash' });
                     if (url) act.mutate({ type: 'post.published', payload: { postId: p.id, url, publishedAt: Date.now() } });
                   }}><Link2 size={14} />Joyladim</Button>
-                  <Button size="icon-sm" variant="danger" aria-label="Rejadan olib tashlash" onClick={() => confirm('Rejadan olib tashlansinmi?') && act.mutate({ type: 'post.remove', payload: { postId: p.id } })}><Trash2 size={14} /></Button>
+                  <Button size="icon-sm" variant="danger" aria-label="Rejadan olib tashlash" onClick={async () => (await ask('Rejadan olib tashlansinmi?', { danger: true, ok: 'Olib tashlash' })) && act.mutate({ type: 'post.remove', payload: { postId: p.id } })}><Trash2 size={14} /></Button>
                 </>}
                 {(p.status === 'failed' || p.status === 'missed') && <>
                   <Button size="sm" onClick={() => act.mutate({ type: 'post.retry', payload: { postId: p.id } })}><RefreshCw size={14} />Qayta urinish</Button>
@@ -158,7 +166,7 @@ function Body({ v, state, section }: { v: Video; state: State; section?: string 
             </div>
           );
         })}
-        {!v.posts.length && <p className="text-muted">Hali rejalashtirilmagan</p>}
+        {!v.posts.length && <p className="text-muted">{isAuto(v) ? 'Hali rejalashtirilmagan' : `Hali rejalashtirilmagan. ${brandOf(v.brand).name} qo‘lda joylanadi: vaqti kelganda panel eslatadi.`}</p>}
         <AddPost v={v} state={state} now={now} />
       </Sec>
 
@@ -200,7 +208,7 @@ function Body({ v, state, section }: { v: Video; state: State; section?: string 
 
       <section className="flex flex-wrap justify-between gap-2 py-[18px]">
         <span className="text-[12.5px] text-muted">ID: {v.id} · yaratildi {fmtDate(v.createdAt)}</span>
-        <Button size="sm" variant="danger" onClick={() => { if (confirm('Video butunlay o‘chirilsinmi? Buni qaytarib bo‘lmaydi.')) { setUI({ drawer: null }); act.mutate({ type: 'video.delete', payload: { id: v.id } }); } }}><Trash2 size={14} />Videoni o‘chirish</Button>
+        <Button size="sm" variant="danger" onClick={async () => { if (await ask(`“${v.title}” butunlay o‘chirilsinmi? Buni qaytarib bo‘lmaydi.`, { danger: true, ok: 'O‘chirish' })) { setUI({ drawer: null }); act.mutate({ type: 'video.delete', payload: { id: v.id } }); } }}><Trash2 size={14} />Videoni o‘chirish</Button>
       </section>
     </>
   );
@@ -217,7 +225,7 @@ function MediaSec({ v }: { v: Video }) {
     if (!f) return;
     setProgress(0);
     try { await uploadMedia(v.id, f, setProgress); await qc.invalidateQueries({ queryKey: ['media'] }); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { toast((e as Error).message, 'error'); }
     finally { setProgress(null); }
   };
   return (
@@ -233,7 +241,7 @@ function MediaSec({ v }: { v: Video }) {
           <Upload size={14} />{file ? 'Almashtirish' : 'MP4 yuklash'}
           <input type="file" accept="video/mp4,video/quicktime" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
         </label>
-        {file && progress == null && <Button size="icon-sm" variant="danger" aria-label="Faylni o‘chirish" onClick={async () => { if (confirm('Fayl serverdan o‘chirilsinmi?')) { await deleteMedia(v.id); await qc.invalidateQueries({ queryKey: ['media'] }); } }}><Trash2 size={14} /></Button>}
+        {file && progress == null && <Button size="icon-sm" variant="danger" aria-label="Faylni o‘chirish" onClick={async () => { if (await ask('Fayl serverdan o‘chirilsinmi?', { danger: true, ok: 'O‘chirish' })) { await deleteMedia(v.id); await qc.invalidateQueries({ queryKey: ['media'] }); } }}><Trash2 size={14} /></Button>}
       </div>
       {progress != null && <Meter className="mt-2.5" value={progress} />}
     </Sec>
@@ -242,19 +250,21 @@ function MediaSec({ v }: { v: Video }) {
 
 function AddPost({ v, state, now }: { v: Video; state: State; now: number }) {
   const act = useAct();
-  const free = PLATFORMS.filter((p) => !v.posts.some((x) => x.platform === p.id && (x.status === 'scheduled' || x.status === 'published')));
+  const free = PLATFORMS.filter((p) => brandOf(v.brand).platforms.includes(p.id) && !v.posts.some((x) => x.platform === p.id && (x.status === 'scheduled' || x.status === 'published')));
   const def = toInputs(Math.max(now + 2 * HOUR, at(now + DAY, 19)));
   const [platform, setPlatform] = useState<PlatformId | ''>(free[0]?.id ?? '');
   const [date, setDate] = useState(def.date);
   const [time, setTime] = useState(def.time);
   const when = fromInputs(date, time);
   const f = platform && when ? forecast(state, now, v, platform, when) : null;
+  // qo'shilgan platforma ro'yxatdan chiqadi: tanlov bo'sh qolmasin
+  if (free.length && !free.some((p) => p.id === platform)) setPlatform(free[0].id);
   if (!free.length) return null;
   return (
     <form className="mt-3" onSubmit={(e) => {
       e.preventDefault();
       if (!platform) return;
-      if (when < now) return alert('Vaqt o‘tib ketgan');
+      if (when < now) return toast('Vaqt o‘tib ketgan', 'error');
       act.mutate({ type: 'post.schedule', payload: { videoId: v.id, platform, scheduledAt: when } });
     }}>
       <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1.1fr_1fr_0.8fr_auto]">

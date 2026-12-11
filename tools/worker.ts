@@ -320,7 +320,8 @@ async function runOnce() {
   if (process.env.DIGEST_AUTO === '1') await dailyDigest().catch((e: Error) => console.error(e.message)); // foydalanuvchi so'rovi: avtomatik hisobot yubormasin
   await askApprovals().catch((e: Error) => console.error(e.message));
   const queue = await api<QueueItem[]>('/api/queue');
-  const due = queue.filter((j) => j.dueIn <= 0 && (!ONLY || j.postId === ONLY));
+  // kalitlar PixelMind akkauntlariniki: boshqa kanal posti kelib qolsa ham joylanmaydi (asosiy to'siq — nextQueue)
+  const due = queue.filter((j) => j.auto && j.brand === 'pixelmind' && j.dueIn <= 0 && (!ONLY || j.postId === ONLY));
   if (!due.length) return console.log(new Date().toISOString(), `navbatda ${queue.length} ta, vaqti kelgani yo‘q`);
   for (const job of due) {
     if (!job.ready) {

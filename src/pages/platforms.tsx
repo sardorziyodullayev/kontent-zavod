@@ -1,64 +1,117 @@
-import { ExternalLink, Link2, RefreshCw } from 'lucide-react';
-import { DAY, allPosts, bestSlots, fmtDate, fmtDur, fmtFull, fmtNum, followersAt, platformMeta, postStats, slotLabel, type ExtChannel } from '@/core';
+import { useNavigate } from '@tanstack/react-router';
+import { ChevronDown, ExternalLink, Film, KeyRound, Link2, Plus } from 'lucide-react';
+import { BRANDS, DAY, allPosts, bestSlots, brandOf, fmtDate, fmtDur, fmtFull, fmtNum, followersAt, platformMeta, postStats, scopeState, slotLabel, type Brand, type ExtChannel, type Platform, type State } from '@/core';
+import { ask } from '@/components/ask';
 import { Pf, Sparkline, pcolor } from '@/components/bits';
+import { BrandMark } from '@/components/brand';
+import { BrandCounts, brandStats } from '@/components/factory-now';
 import { useAppState } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardHead, Tag } from '@/components/ui/primitives';
 import { useAct, useNow } from '@/lib/data';
+import { openModal, setScope } from '@/lib/ui';
 
 const code = 'rounded-[5px] bg-surface-2 px-[5px] py-px font-mono text-[12.5px]';
+const h2 = 'font-display text-[17px] font-semibold tracking-[-0.02em]';
+
+/** Kontent kanali: kim uchun, qanday joylanadi va videolari qaysi bosqichda. */
+function BrandCard({ b, full, now }: { b: Brand; full: State; now: number }) {
+  const navigate = useNavigate();
+  return (
+    <Card className="flex flex-col gap-4">
+      <div className="flex items-start gap-3">
+        <BrandMark id={b.id} size={48} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[16px] leading-tight font-semibold">{b.name}</h3>
+          <p className="truncate text-[12.5px] text-muted">{b.handle ?? 'Manzil hali berilmagan'}</p>
+        </div>
+        <Tag tone={b.auto ? 'good' : 'neutral'}>{b.auto ? 'Avtomatik' : 'Qo‘lda'}</Tag>
+      </div>
+      <p className="text-[13px] text-ink-2">{b.focus}. {b.format}.</p>
+      <BrandCounts s={brandStats(full, b, now)} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">{b.platforms.map((id) => <Pf key={id} id={id} />)}</div>
+      <p className="text-[12.5px] text-muted">{b.auto ? 'Ulangan akkauntlarga worker jadval bo‘yicha o‘zi joylaydi.' : 'Akkaunti ulanmagan: vaqti kelganda panel eslatadi, siz joylab, havolasini kiritasiz.'}</p>
+      <div className="mt-auto flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => { setScope(b.id); void navigate({ to: '/videolar' }); }}><Film size={14} />Videolari</Button>
+        <Button size="sm" onClick={() => openModal({ type: 'new', brand: b.id })}><Plus size={14} />Yangi video</Button>
+      </div>
+    </Card>
+  );
+}
+
+function AccountCard({ pl, state, now }: { pl: Platform; state: State; now: number }) {
+  const act = useAct();
+  const meta = platformMeta(pl.id);
+  const f = followersAt(state, pl.id, now), f30 = followersAt(state, pl.id, now - 30 * DAY);
+  const posts = allPosts(state).filter(({ p }) => p.platform === pl.id && p.status === 'published' && p.publishedAt! >= now - 30 * DAY);
+  const views = posts.reduce((a, { p }) => a + postStats(p, now).views, 0);
+  const best = bestSlots(state, now, pl.id, 1)[0];
+  const left = pl.tokenExpiresAt ? pl.tokenExpiresAt - now : null;
+  const hist: number[] = [];
+  for (let d = 29; d >= 0; d -= 2) hist.push(followersAt(state, pl.id, now - d * DAY));
+  const rows: [string, string][] = [['Postlar (30 kun)', String(posts.length)], ['Ko‘rishlar (30 kun)', fmtNum(views)], ['O‘rtacha / post', fmtNum(posts.length ? views / posts.length : 0)], ['Eng yaxshi vaqt', best ? slotLabel(best.slot) : 'hali noma’lum']];
+  return (
+    <Card>
+      <div className="mb-3 flex items-center gap-2.5">
+        <span className="grid size-[34px] shrink-0 place-items-center rounded-[9px] text-xs font-bold text-white" style={{ background: pcolor(pl.id) }}>{meta.short}</span>
+        <div className="min-w-0"><b className="block truncate text-[14.5px]">{meta.name}</b><span className="block truncate text-xs text-muted">{pl.handle}</span></div>
+        <Tag tone={left != null && left < 7 * DAY ? 'warning' : 'good'} className="ml-auto">{left != null && left < 7 * DAY ? (left > 0 ? `Token ${fmtDur(left)}da tugaydi` : 'Token muddati tugagan') : 'Ulangan'}</Tag>
+      </div>
+      <div className="flex items-end justify-between gap-2.5">
+        <div>
+          <div className="text-xs text-muted">Obunachilar</div>
+          <div className="text-[30px] font-semibold tracking-[-0.025em]">{fmtFull(f)}</div>
+          <div className="text-[12.5px] text-muted">{f - f30 > 0 ? <b className="font-semibold text-good-text">+{fmtFull(f - f30)}</b> : 'o‘zgarmagan'} 30 kunda</div>
+        </div>
+        <Sparkline values={hist} w={110} h={36} color={pcolor(pl.id)} accent={pcolor(pl.id)} />
+      </div>
+      <div className="mt-3.5">
+        {rows.map(([k, v]) => <div key={k} className="flex justify-between border-b border-line py-[7px] text-[13px] last:border-b-0"><span className="text-ink-2">{k}</span><b>{v}</b></div>)}
+      </div>
+      <div className="mt-3.5 flex flex-wrap gap-2">
+        {/* kalitning o'zi serverda (.env) turadi: bu tugma faqat muddat eslatmasini yangilaydi */}
+        {left != null && <Button size="sm" onClick={async () => (await ask(`${meta.name} tokenini serverda yangiladingizmi? Panel keyingi eslatmani 60 kundan keyin beradi.`, { ok: 'Ha, yangiladim' })) && act.mutate({ type: 'platform.update', payload: { id: pl.id, patch: { connected: true } } })}><KeyRound size={14} />Token yangilandi</Button>}
+        <Button size="sm" variant="danger" onClick={async () => (await ask(`${meta.name} «ulanmagan» deb belgilansinmi? Panel bu akkauntni rejalashda taklif qilmaydi.`, { danger: true, ok: 'Uzish' })) && act.mutate({ type: 'platform.update', payload: { id: pl.id, patch: { connected: false } } })}>Uzish</Button>
+      </div>
+    </Card>
+  );
+}
 
 export function PlatformsPage() {
-  const { state } = useAppState();
+  const { full } = useAppState();
   const now = useNow(60_000);
   const act = useAct();
+  const pm = scopeState(full, 'pixelmind');
+  const on = pm.platforms.filter((p) => p.connected), off = pm.platforms.filter((p) => !p.connected);
   return (
-    <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {state.platforms.map((pl) => {
-          const meta = platformMeta(pl.id);
-          const f = followersAt(state, pl.id, now), f30 = followersAt(state, pl.id, now - 30 * DAY);
-          const posts = allPosts(state).filter(({ p }) => p.platform === pl.id && p.status === 'published' && p.publishedAt! >= now - 30 * DAY);
-          const views = posts.reduce((a, { p }) => a + postStats(p, now).views, 0);
-          const best = bestSlots(state, now, pl.id, 1)[0];
-          const left = pl.tokenExpiresAt ? pl.tokenExpiresAt - now : null;
-          const [tone, label] = !pl.connected ? (['critical', 'Ulanmagan'] as const) : left != null && left < 7 * DAY ? (['warning', `Token ${fmtDur(left)}da tugaydi`] as const) : (['good', 'Ulangan'] as const);
-          const hist: number[] = [];
-          for (let d = 29; d >= 0; d -= 2) hist.push(followersAt(state, pl.id, now - d * DAY));
-          const rows: [string, string][] = [['Postlar (30 kun)', String(posts.length)], ['Ko‘rishlar (30 kun)', fmtNum(views)], ['O‘rtacha / post', fmtNum(posts.length ? views / posts.length : 0)], ['Eng yaxshi vaqt', best ? slotLabel(best.slot) : '—']];
-          return (
-            <Card key={pl.id}>
-              <div className="mb-3 flex items-center gap-2.5">
-                <span className="grid size-[34px] place-items-center rounded-[9px] text-xs font-bold text-white" style={{ background: pcolor(pl.id) }}>{meta.short}</span>
-                <div><b className="block text-[14.5px]">{meta.name}</b><span className="text-xs text-muted">{pl.handle}</span></div>
-                <Tag tone={tone} className="ml-auto">{label}</Tag>
-              </div>
-              <div className="flex items-end justify-between gap-2.5">
-                <div>
-                  <div className="text-xs text-muted">Obunachilar</div>
-                  <div className="text-[30px] font-semibold tracking-[-0.025em]">{fmtFull(f)}</div>
-                  <div className="text-[12.5px] font-semibold text-good-text">▲ +{fmtFull(f - f30)} <span className="font-normal text-muted">30 kunda</span></div>
-                </div>
-                <Sparkline values={hist} w={110} h={36} color={pcolor(pl.id)} accent={pcolor(pl.id)} />
-              </div>
-              <div className="mt-3.5">
-                {rows.map(([k, v]) => <div key={k} className="flex justify-between border-b border-line py-[7px] text-[13px] last:border-b-0"><span className="text-ink-2">{k}</span><b>{v}</b></div>)}
-              </div>
-              <div className="mt-3.5 flex gap-2">
-                {pl.connected ? <>
-                  <Button size="sm" onClick={() => act.mutate({ type: 'platform.update', payload: { id: pl.id, patch: { connected: true } } })}><RefreshCw size={14} />Tokenni yangilash</Button>
-                  <Button size="sm" variant="danger" onClick={() => confirm(`${meta.name} uzilsinmi? Avtomatik joylash to‘xtaydi.`) && act.mutate({ type: 'platform.update', payload: { id: pl.id, patch: { connected: false } } })}>Uzish</Button>
-                </> : <Button size="sm" variant="primary" onClick={() => act.mutate({ type: 'platform.update', payload: { id: pl.id, patch: { connected: true } } })}><Link2 size={14} />Ulash</Button>}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+    <div className="grid gap-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{BRANDS.map((b) => <BrandCard key={b.id} b={b} full={full} now={now} />)}</div>
 
-      {state.channels?.map((c) => <ChannelCard key={c.key} c={c} now={now} />)}
+      <h2 className={`${h2} mt-3 flex items-center gap-2.5`}><BrandMark id="pixelmind" size={24} />{brandOf('pixelmind').name} akkauntlari</h2>
+      {on.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{on.map((pl) => <AccountCard key={pl.id} pl={pl} state={pm} now={now} />)}</div>}
+      {off.length > 0 && (
+        <Card>
+          <CardHead title="Ulanmagan" sub="kaliti serverga kiritilgach belgilang" />
+          <div className="divide-y divide-line">
+            {off.map((pl) => (
+              <div key={pl.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                <Pf id={pl.id} /><span className="min-w-0 truncate text-[13px] text-muted">{pl.handle}</span>
+                <Button size="sm" className="ml-auto" onClick={async () => (await ask(`${platformMeta(pl.id).name} kaliti serverga kiritilganmi? «Ulangan» deb belgilansa, worker shu akkauntga joylashga urinadi.`, { ok: 'Ha, ulangan' })) && act.mutate({ type: 'platform.update', payload: { id: pl.id, patch: { connected: true } } })}><Link2 size={14} />Ulandi deb belgilash</Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
-      <Card className="mt-4">
-        <CardHead title="Haqiqiy API’larga ulash" sub="server rejimida worker shu kalitlar bilan ishlaydi" />
+      {!!full.channels?.length && <h2 className={`${h2} mt-3`}>Kuzatiladigan YouTube kanallar</h2>}
+      {full.channels?.map((c) => <ChannelCard key={c.key} c={c} now={now} />)}
+
+      <details className="card group mt-3">
+        <summary className="flex cursor-pointer list-none items-center gap-3 p-5 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1"><b className="block text-[15px] font-semibold">Akkaunt qanday ulanadi</b><span className="text-[12.5px] text-muted">Har platforma uchun kerakli API va ruxsatlar</span></span>
+          <ChevronDown size={18} className="shrink-0 text-muted group-open:rotate-180" />
+        </summary>
+        <div className="px-5 pb-5">
         <div className="-mx-5 overflow-x-auto px-5">
           <table className="table">
             <thead><tr><th>Platforma</th><th>API</th><th>Nima kerak</th><th>Statistika</th></tr></thead>
@@ -72,8 +125,9 @@ export function PlatformsPage() {
           </table>
         </div>
         <p className="mt-3 text-[12.5px] text-muted">Kalitlarni <code className={code}>.env</code> faylga yozing (namuna: <code className={code}>.env.example</code>). Panel kalitlarni hech qachon brauzerga yubormaydi.</p>
-      </Card>
-    </>
+        </div>
+      </details>
+    </div>
   );
 }
 
@@ -88,7 +142,7 @@ function ChannelCard({ c, now }: { c: ExtChannel; now: number }) {
   const stale = now - c.syncedAt > 2 * 3600e3;
   const tiles: [string, number, number][] = [['Obunachilar', c.subscribers, c.subscribers - (h30?.subs ?? c.subscribers)], ['Ko‘rishlar', c.views, c.views - (h30?.views ?? c.views)]];
   return (
-    <Card className="mt-4">
+    <Card>
       <div className="mb-3 flex flex-wrap items-center gap-2.5">
         {c.thumb ? <img src={c.thumb} alt="" className="size-[34px] rounded-full" /> : <span className="grid size-[34px] place-items-center rounded-full text-xs font-bold text-white" style={{ background: pcolor('youtube') }}>YT</span>}
         <div><b className="block text-[14.5px]">{c.title}</b><span className="text-xs text-muted">{c.handle} · YouTube · faqat statistika</span></div>

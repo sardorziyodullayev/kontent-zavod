@@ -1,4 +1,6 @@
 export type PlatformId = 'youtube' | 'instagram' | 'tiktok' | 'telegram' | 'facebook';
+/** Kontent kanali: zavod bir nechta kanal uchun ishlaydi (src/core/brands.ts). */
+export type BrandId = 'pixelmind' | 'ongora' | 'negalab';
 export type Stage = 'idea' | 'script' | 'production' | 'editing' | 'ready' | 'scheduled' | 'published';
 export type PostStatus = 'scheduled' | 'published' | 'failed' | 'missed';
 export type Format = 'short' | 'long';
@@ -55,6 +57,7 @@ export interface Script {
 
 export interface Video {
   id: string;
+  brand: BrandId;
   title: string;
   topic: string;
   format: Format;
@@ -78,6 +81,8 @@ export interface Platform {
   organicPerDay: number;
   since: number;
   manualDelta?: number;
+  /** faqat scopeState() yasagan (bazada yo'q) akkauntlarda; bo'sh — PixelMind */
+  brand?: BrandId;
 }
 
 /** Zavod joylamaydigan, faqat kuzatiladigan YouTube kanal (masalan Tiny Ledger). Worker har 30 daqiqada yangilaydi. */
@@ -158,9 +163,10 @@ export interface Alert {
   text: string;
   t: number;
   videoId?: string;
-  postId?: string;
+  /** qayta urinish mumkin bo'lgan postlar (video tayyor bo'lsa) */
+  postIds?: string[];
   platformId?: PlatformId;
-  action?: 'retry' | 'plan';
+  action?: 'retry' | 'plan' | 'manual';
 }
 
 export interface Insight {
@@ -172,6 +178,9 @@ export interface Insight {
 export interface QueueItem {
   postId: string;
   videoId: string;
+  brand: BrandId;
+  /** false — worker joylamaydi, odam o'zi joylab havolasini kiritadi */
+  auto: boolean;
   title: string;
   platform: PlatformId;
   scheduledAt: number;

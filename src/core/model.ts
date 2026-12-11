@@ -1,7 +1,8 @@
 // Ma'lumot modeli: seed (namunaviy ma'lumot), vaqt o'tishi (tick) va statistika.
+import { BRANDS, isAuto, isBrand } from './brands';
 import { CHECKLIST, DAY, HOUR, PLATFORMS, SCRIPT_TEMPLATES, TOPICS, pname } from './constants';
 import { at, dayStart, localDow, localHour } from './format';
-import type { Format, GrowthModel, Platform, PlatformId, Post, Script, Stage, State, Stats, Video } from './types';
+import type { BrandId, Format, GrowthModel, Platform, PlatformId, Post, Script, Stage, State, Stats, Video } from './types';
 
 // ---------- deterministik tasodif ----------
 export function mulberry32(a: number) {
@@ -70,6 +71,8 @@ const TITLES: Record<string, string[]> = {
   'Avtomatlashtirish': ['Do‘kon uchun buyurtma boti 1 kunda', 'Excel’dagi ishni AI bajaradi', 'Telegram kanal o‘zi post joylaydi', 'Mijoz savollariga AI javob beradi', 'Hisobotni avtomatik yuborish', 'CRM’siz mijozlar bazasi', 'Instagram izohlariga avtomatik javob', 'Bir tugma bilan 10 ta post'],
 };
 export const HASHTAGS: Record<string, string> = { 'AI vositalari': '#ai #suniyintellekt #chatgpt #pixelmind', 'Biznes uchun AI': '#biznes #ai #tadbirkor #uzbekistan', 'AI yangiliklar': '#ainews #texnologiya #yangiliklar #pixelmind', Darslik: '#darslik #ai #amaliy #pixelmind', 'AI bilan daromad': '#daromad #ai #frilans #pul', 'Avtomatlashtirish': '#avtomatlashtirish #telegrambot #ai #biznes' };
+// qolgan kanallarda hashtag kanal darajasida
+for (const b of BRANDS) for (const t of b.topics) HASHTAGS[t] ??= b.hashtags;
 export const emptyScript = (topic = ''): Script => ({ template: '', hook: '', body: '', cta: '', hashtags: HASHTAGS[topic] ?? '', description: '' });
 export const emptyChecklist = () => Object.fromEntries(CHECKLIST.map((c) => [c.id, false])) as Video['checklist'];
 
@@ -91,12 +94,13 @@ export function seed(now = Date.now()): State {
   };
   const videos: Video[] = [];
   let vid = 1, pidn = 1;
-  const newVideo = (o: { status: Stage; createdAt: number; topic?: string; title?: string; format?: Format; viral?: boolean }) => {
+  const newVideo = (o: { status: Stage; createdAt: number; topic?: string; title?: string; format?: Format; viral?: boolean; brand?: BrandId }) => {
+    const brand = o.brand ?? 'pixelmind';
     const topic = o.topic ?? pick(TOPICS);
     const title = o.title ?? titleFor(topic);
     const format = o.format ?? 'short';
     const v: Video = {
-      id: 'v' + vid++, title, topic, format, duration: format === 'long' ? 480 + Math.floor(rng() * 600) : 25 + Math.floor(rng() * 40),
+      id: 'v' + vid++, brand, title, topic, format, duration: format === 'long' ? 480 + Math.floor(rng() * 600) : 25 + Math.floor(rng() * 40),
       status: o.status, createdAt: o.createdAt, owner: pick(['Sardor', 'Madina', 'Jasur']),
       checklist: emptyChecklist(), script: scriptFor(title, topic, rng), notes: '', posts: [], viral: !!o.viral,
     };
@@ -164,6 +168,23 @@ export function seed(now = Date.now()): State {
     }
   }
 
+  // boshqa kanallar: namunaviy videolar (akkauntlari ulanmagan, qo'lda joylanadi)
+  const extra: { brand: BrandId; title: string; topic: string; done: number; status: Stage; d?: number; plats?: PlatformId[] }[] = [
+    { brand: 'ongora', title: 'Nega ismingizni shovqinda ham eshitasiz?', topic: 'Diqqat va xotira', done: 8, status: 'scheduled', d: 1, plats: ['instagram', 'youtube'] },
+    { brand: 'ongora', title: 'Nega kuy miyada aylanib qoladi?', topic: 'Diqqat va xotira', done: 4, status: 'editing', d: 4, plats: ['instagram'] },
+    { brand: 'ongora', title: 'Nega birinchi taassurot uzoq saqlanadi?', topic: 'Ijtimoiy psixologiya', done: 1, status: 'script' },
+    { brand: 'ongora', title: 'Nega yangi odat birinchi haftada buziladi?', topic: 'Odatlar va iroda', done: 0, status: 'idea' },
+    { brand: 'negalab', title: 'Nega muz suvda cho‘kmaydi?', topic: 'Fizika', done: 2, status: 'production' },
+    { brand: 'negalab', title: 'Nega temir zanglaydi?', topic: 'Buyumlar qanday ishlaydi', done: 1, status: 'script' },
+    { brand: 'negalab', title: 'Nega osmon ko‘k?', topic: 'Tabiat', done: 0, status: 'idea' },
+  ];
+  for (const e of extra) {
+    const v = newVideo({ status: e.status, title: e.title, topic: e.topic, brand: e.brand, createdAt: now - 3 * DAY });
+    CHECKLIST.slice(0, e.done).forEach((c) => (v.checklist[c.id] = true));
+    if (e.status === 'idea') v.script = emptyScript(v.topic);
+    for (const pl of e.plats ?? []) v.posts.push({ id: 'p' + pidn++, platform: pl, scheduledAt: at(today + e.d! * DAY, 19), publishedAt: null, status: 'scheduled', model: null, snapshots: [] });
+  }
+
   const platforms: Platform[] = ([
     { id: 'youtube', handle: '@kontentzavod', base: 31800, connected: true, tokenExpiresAt: now + 40 * DAY },
     { id: 'instagram', handle: '@kontentzavod', base: 19600, connected: true, tokenExpiresAt: now + 3 * DAY + 5 * HOUR },
@@ -211,7 +232,9 @@ export const readiness = (v: Video) => CHECKLIST.filter((c) => v.checklist[c.id]
 /** Vaqti kelgan postlarni joylaydi (simulyatsiya yoqilgan bo'lsa) yoki o'tkazib yuborilgan deb belgilaydi. */
 export function tick(state: State, now = Date.now()): State {
   for (const v of state.videos) {
+    if (!isBrand(v.brand)) v.brand = 'pixelmind'; // kanallar qo'shilguncha saqlangan holat (eski eksport, brauzer xotirasi)
     for (const p of v.posts) {
+      if (!isAuto(v)) break; // qo'lda joylanadigan kanal: simulyatsiya ham tegmaydi
       if (p.status !== 'scheduled' || p.scheduledAt > now || !state.workspace.autoPublish) continue;
       if (readiness(v) >= 1) {
         const rng = mulberry32(hashStr(p.id + v.id));
@@ -271,7 +294,8 @@ export function followersAt(state: State, pid: PlatformId, t: number) {
   const pl = state.platforms.find((p) => p.id === pid);
   if (!pl) return 0;
   let f = pl.base + pl.organicPerDay * Math.max(0, (t - pl.since) / DAY);
-  for (const v of state.videos) for (const p of v.posts) if (p.platform === pid) f += postStats(p, t).subs;
+  const own = pl.brand ?? 'pixelmind'; // akkaunt qaysi kanalniki bo'lsa, faqat o'sha kanal videolari obunachi qo'shadi
+  for (const v of state.videos) if (v.brand === own) for (const p of v.posts) if (p.platform === pid) f += postStats(p, t).subs;
   return Math.round(f + (pl.manualDelta ?? 0));
 }
 

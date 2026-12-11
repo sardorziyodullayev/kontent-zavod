@@ -1,10 +1,11 @@
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import {
-  DAY, DOW_NAMES, HOUR, MONTHS_FULL, PLATFORMS, TZ_OFFSET, allPosts, bestDay, bestSlots, dayStart, fmtDate, fmtTime, local, localDow, pname, readiness, slotLabel,
+  BRANDS, DAY, DOW_NAMES, HOUR, MONTHS_FULL, PLATFORMS, TZ_OFFSET, allPosts, bestDay, bestSlots, bname, dayStart, fmtDate, fmtTime, local, localDow, pname, readiness, slotLabel,
   type Post, type Video,
 } from '@/core';
 import { Pf, pcolor } from '@/components/bits';
+import { BrandMark } from '@/components/brand';
 import { useAppState } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardHead, Meter, Tag } from '@/components/ui/primitives';
@@ -15,7 +16,7 @@ import { cn } from '@/lib/utils';
 type Ev = { v: Video; at: number; posts: Post[] };
 
 export function CalendarPage() {
-  const { state } = useAppState();
+  const { state, scope } = useAppState();
   const now = useNow(60_000);
   const [ym, setYm] = useState(() => { const d = local(now); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
   const { y, m } = ym;
@@ -74,9 +75,9 @@ export function CalendarPage() {
                   const sch = g.posts.some((p) => p.status === 'scheduled');
                   const cls = bad ? 'border-critical' : sch ? (readiness(g.v) >= 1 ? 'border-accent/45' : 'border-warning/60') : 'border-line opacity-60';
                   return (
-                    <button key={g.v.id} onClick={() => openVideo(g.v.id)} title={`${g.v.title} — ${g.posts.map((p) => pname(p.platform)).join(', ')}`} className={cn('flex w-full min-w-0 flex-col gap-0.5 rounded-md border bg-surface-2 px-1.5 py-[3px] text-left text-[11.5px] hover:border-line-2', cls)}>
+                    <button key={g.v.id} onClick={() => openVideo(g.v.id)} title={`${bname(g.v.brand)}: ${g.v.title} — ${g.posts.map((p) => pname(p.platform)).join(', ')}`} className={cn('flex w-full min-w-0 flex-col gap-0.5 rounded-md border bg-surface-2 px-1.5 py-[3px] text-left text-[11.5px] hover:border-line-2', cls)}>
                       <span className="flex items-center gap-1"><span className="mr-0.5 text-muted tnum">{fmtTime(g.at)}</span>{[...new Set(g.posts.map((p) => p.platform))].map((p) => <i key={p} className="size-[7px] rounded-[2px]" style={{ background: pcolor(p) }} />)}</span>
-                      <span className="truncate">{g.v.title}</span>
+                      <span className="flex min-w-0 items-center gap-1">{scope === 'all' && <BrandMark id={g.v.brand} size={14} />}<span className="truncate">{g.v.title}</span></span>
                     </button>
                   );
                 })}
@@ -89,6 +90,7 @@ export function CalendarPage() {
           {[['border-accent/45', 'Tayyor, rejada'], ['border-warning/60', 'Rejada, tayyor emas'], ['border-line opacity-60', 'Joylangan'], ['border-critical', 'Xato / o‘tkazib yuborilgan']].map(([c, l]) => (
             <span key={l} className="inline-flex items-center gap-1.5"><i className={cn('h-2.5 w-3.5 rounded-[3px] border', c)} />{l}</span>
           ))}
+          {scope === 'all' && <span className="ml-auto flex flex-wrap gap-3.5 max-md:ml-0">{BRANDS.map((b) => <span key={b.id} className="inline-flex items-center gap-1.5"><BrandMark id={b.id} size={16} />{b.name}</span>)}</span>}
         </div>
       </Card>
 
@@ -106,14 +108,14 @@ export function CalendarPage() {
         </Card>
         <Card>
           <CardHead title="Eng yaxshi vaqtlar" sub="tarixiy natijalar bo‘yicha" />
-          {PLATFORMS.map((p) => {
+          {PLATFORMS.filter((p) => state.platforms.some((x) => x.id === p.id)).map((p) => {
             const b = bestSlots(state, now, p.id, 3), d = bestDay(state, now, p.id);
             return (
               <div key={p.id} className="flex items-start gap-3 border-b border-line py-[11px] last:border-b-0">
                 <div className="w-24 shrink-0"><Pf id={p.id} /></div>
                 <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                   {b.map((x) => <Tag key={x.slot} title={`${x.n} ta post`}>{slotLabel(x.slot)} <b className={x.idx >= 1 ? 'text-good-text' : 'text-muted'}>{x.idx >= 1 ? '+' : ''}{Math.round((x.idx - 1) * 100)}%</b></Tag>)}
-                  {!b.length && <span className="text-muted">Ma’lumot yetarli emas</span>}
+                  {!b.length && <span className="text-[13px] text-muted">Kamida 3 ta joylangan post kerak</span>}
                   {d && <span className="w-full text-xs text-muted">Eng kuchli kun: {DOW_NAMES[d.dow].toLowerCase()}</span>}
                 </div>
               </div>

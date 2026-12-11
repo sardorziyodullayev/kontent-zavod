@@ -24,17 +24,29 @@ Panelda alohida **Narxtop** bo'limi ham bor: ish beruvchi (NARXTOP) yuboradigan 
 
 Prognoz, tahlil va ogohlantirishlar mantig'i `src/core/` da yozilgan va umumiy: uni brauzer, server va worker bir xil ishlatadi.
 
+## Kanallar
+
+Bitta zavod uchta kanal uchun ishlaydi. Har video bitta kanalga tegishli; yon menyudagi tanlagich (Hammasi / PixelMind / ONGORA / NEGA LAB) hamma sahifani shu kanal bo'yicha ko'rsatadi va brauzerda eslab qolinadi.
+
+| Kanal | Mavzu | Joylash |
+|---|---|---|
+| **PixelMind** (@pixelminduz) | Biznes uchun AI | Avtomatik: worker ulangan akkauntlarga jadval bo'yicha joylaydi |
+| **ONGORA** (@ongora.media) | Psixologiya va inson xulqi | Qo'lda: vaqti kelganda panel eslatadi, joylagach havolasi kiritiladi |
+| **NEGA LAB** | Kundalik «nega?» savollari | Qo'lda (akkaunt manzili hali berilmagan) |
+
+Kanal ro'yxati va mavzulari `src/core/brands.ts` da. Worker, bot tasdig'i va «Hozir joylash» faqat `auto: true` kanalga ishlaydi, shuning uchun ONGORA yoki NEGA LAB videosi PixelMind akkauntiga tushib qolmaydi. Kanalning akkaunti ulansa, shu faylda `auto` ni yoqish va worker kalitlarini qo'shish kerak.
+
 ## Bo'limlar
 
 | Bo'lim | Nima ko'rsatadi |
 |---|---|
 | **Narxtop** | Ish beruvchi vazifalari: oylar, holatlar, uslub va yo'nalish, to'lovlar, Excel hisobot. Ish beruvchi faqat shu bo'limni ko'radi |
-| **Boshqaruv** | Keyingi video va soniyalab sanoq. Tayyorlik konveyeri (8 bosqich, bosib belgilanadi). Har platforma uchun ko'rishlar va obunachilar prognozi, ishonch darajasi bilan. Ogohlantirishlar, KPI, kunlik ko'rishlar grafigi, platformalar ulushi, yaqin 7 kun, oxirgi joylanganlar, oylik maqsadlar, faoliyat jurnali |
+| **Boshqaruv** | Kanallar kartalari, ishlab chiqarish bosqichlari (bosilsa shu bosqich videolari ochiladi). Keyingi video va soniyalab sanoq; reja bo'sh bo'lsa, tayyorga eng yaqin videolar. Tayyorlik konveyeri (8 bosqich, bosib belgilanadi). Har platforma uchun ko'rishlar va obunachilar prognozi, ishonch darajasi bilan. Ogohlantirishlar. Natijalar (KPI, kunlik ko'rishlar grafigi, platformalar ulushi) birinchi ko'rishlardan keyin chiqadi. Yaqin 7 kun, oxirgi joylanganlar, oylik maqsadlar, faoliyat jurnali |
 | **Videolar** | Qaysi platformaga, qaysi kuni, soat nechida joylangan; ko'rishlar, ER, tomosha foizi, yangi obunachilar. Qidiruv, filtrlar va saralash URL'da saqlanadi (havolani ulashsa bo'ladi), CSV eksport |
 | **Reja va kalendar** | Oylik kalendar (tayyor / tayyor emas / joylangan / xato), haftalik maqsad, platformalar bo'yicha eng yaxshi soatlar |
-| **Ssenariylar** | Kanban: G'oya → Ssenariy → Suratga olish → Montaj → Tayyor → Rejalashtirilgan → Joylandi. Ssenariy muharriri: hook, CTA, so'z soni, taxminiy davomiylik, 4 ta shablon |
+| **Ssenariylar** | Kanban: G'oya → Ssenariy → Ovoz va vizual → Montaj → Tayyor → Rejalashtirilgan → Joylandi. Kartani sudrash (telefonda bosib turish) yoki pastdagi «keyingi bosqich» tugmasi bilan o'tkaziladi. Ssenariy muharriri: hook, CTA, so'z soni, taxminiy davomiylik, 4 ta shablon |
 | **Tahlil** | Avtomatik tavsiyalar, kun×soat issiqlik xaritasi, mavzular reytingi, obunachiga aylanish, qisqa va uzun video taqqoslash, obunachilar o'sishi, eng yaxshi 10 post |
-| **Platformalar** | YouTube, Instagram, TikTok, Telegram, Facebook: obunachilar, 30 kunlik o'sish, token holati, ulash/uzish |
+| **Kanallar** | Uch kanal kartasi (joylash usuli, bosqichlar), PixelMind akkauntlari (obunachilar, 30 kunlik o'sish, token muddati), kuzatiladigan YouTube kanallar, akkaunt ulash yo'riqnomasi |
 | **Konveyer va API** | Ishlab chiqarish liniyasi, joylash navbati (tayyorlik, prognoz), worker uchun API |
 | **Sozlamalar** | Mening profilim (parol, Telegram, til), foydalanuvchilar (faqat admin), maqsadlar, JSON/CSV eksport-import, qorong'i/yorug' mavzu |
 

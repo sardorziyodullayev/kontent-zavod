@@ -1,146 +1,108 @@
-// "Zavod hozir": AI liniyasi (ssenariy → ovoz → montaj → navbat → joylash), bugungi jadval va tizim tayyorligi.
-import { Link } from '@tanstack/react-router';
-import { Check, Clapperboard, FileText, Mic, Radio, Send } from 'lucide-react';
-import { DAY, allPosts, dayStart, fmtTime, nextQueue, pname, relDay, type State, type Video } from '@/core';
+// Zavod holati: ish rejimi, kanallar qatori va bosqichlar chizig'i.
+import { Link, useNavigate } from '@tanstack/react-router';
+import { AlertTriangle, ChevronRight } from 'lucide-react';
+import { BRANDS, DAY, STAGES, fmtTime, readiness, relDay, type Brand, type Stage, type State } from '@/core';
 import type { AppData } from '@/lib/data';
-import { useNow } from '@/lib/data';
-import { openVideo } from '@/lib/ui';
+import { setScope } from '@/lib/ui';
 import { cn } from '@/lib/utils';
-import { PChips } from './bits';
-import { BRAND } from './brand';
-import { buttonClass } from './ui/button';
-import { Card } from './ui/primitives';
+import { BrandMark } from './brand';
+import { Card, CardHead } from './ui/primitives';
 
 type Mode = { label: string; sub: string; tone: 'live' | 'sim' | 'demo' };
 function modeOf(data: AppData): Mode {
   if (data.mode === 'demo') return { label: 'Demo rejim', sub: 'ma’lumot brauzerda', tone: 'demo' };
   if (data.state.workspace.autoPublish) return { label: 'Simulyatsiya', sub: 'joylash sinov rejimida', tone: 'sim' };
-  return { label: 'Avtopilot yoqilgan', sub: 'jadval bo‘yicha o‘zi joylaydi', tone: 'live' };
+  return { label: 'Avtopilot yoqilgan', sub: 'PixelMind jadval bo‘yicha', tone: 'live' };
 }
 
+/** Yon menyu pastidagi bitta qator: joylash rejimi (bosilsa konveyer ochiladi). */
 export function AutopilotBadge({ data }: { data: AppData }) {
   const m = modeOf(data);
   return (
-    <div className="rounded-[20px] bg-surface-2 p-4">
-      <div className="flex items-center gap-2.5">
-        <span className={cn('grid size-8 shrink-0 place-items-center rounded-[10px]', m.tone === 'live' ? 'bg-accent' : 'bg-surface-3')}>
-          <span className={cn('pm-live size-2.5 rounded-[3px]', m.tone === 'live' ? 'bg-accent-ink' : m.tone === 'sim' ? 'bg-warning' : 'bg-muted')} />
-        </span>
-        <div className="min-w-0 truncate text-[13.5px] font-semibold">{m.label}</div>
-      </div>
-      <p className="mt-2 text-[12px] leading-snug text-muted">{BRAND.handle} · {m.sub}</p>
-      <Link to="/konveyer" className={buttonClass('dark', 'sm', 'mt-3 w-full justify-center')}>Konveyerni ochish</Link>
+    <Link to="/konveyer" className="flex items-center gap-2.5 rounded-[16px] bg-surface-2 px-3 py-2.5 hover:bg-surface-3">
+      <span className={cn('grid size-7 shrink-0 place-items-center rounded-[9px]', m.tone === 'live' ? 'bg-accent' : 'bg-surface-3')}>
+        <span className={cn('size-2 rounded-[2px]', m.tone === 'live' ? 'bg-accent-ink' : m.tone === 'sim' ? 'bg-warning' : 'bg-muted')} />
+      </span>
+      <span className="min-w-0 flex-1 leading-tight"><b className="block truncate text-[13px] font-semibold">{m.label}</b><span className="block truncate text-[11.5px] text-muted">{m.sub}</span></span>
+      <ChevronRight size={15} className="shrink-0 text-muted" />
+    </Link>
+  );
+}
+
+export const inWork = (s: Stage) => s === 'script' || s === 'production' || s === 'editing';
+
+/** Bitta kanal bo'yicha qisqa hisob. */
+export function brandStats(full: State, b: Brand, now: number) {
+  const videos = full.videos.filter((v) => v.brand === b.id);
+  const next = videos.flatMap((v) => v.posts.filter((p) => p.status === 'scheduled').map((p) => ({ v, p }))).sort((a, c) => a.p.scheduledAt - c.p.scheduledAt)[0];
+  return {
+    total: videos.length,
+    idea: videos.filter((v) => v.status === 'idea').length,
+    work: videos.filter((v) => inWork(v.status)).length,
+    ready: videos.filter((v) => v.status === 'ready' || v.status === 'scheduled').length,
+    live: videos.filter((v) => v.status === 'published').length,
+    late: videos.filter((v) => readiness(v) < 1 && v.posts.some((p) => p.status === 'scheduled' && p.scheduledAt - now < 2 * DAY)).length,
+    next,
+  };
+}
+
+export function BrandCounts({ s }: { s: ReturnType<typeof brandStats> }) {
+  return (
+    <dl className="grid grid-cols-4 gap-1">
+      {([['G‘oya', s.idea], ['Ishda', s.work], ['Tayyor', s.ready], ['Chiqdi', s.live]] as const).map(([k, n]) => (
+        <div key={k} className="min-w-0">
+          <dt className="truncate text-[11.5px] text-muted">{k}</dt>
+          <dd className={cn('text-[22px] leading-tight font-semibold tracking-[-0.03em] tnum', !n && 'text-muted')}>{n}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** "Hammasi" ko'rinishida: har kanal bitta karta, bosilsa shu kanalga o'tadi. */
+export function ChannelsRow({ full, now }: { full: State; now: number }) {
+  return (
+    <div className="-mx-3 flex snap-x gap-3 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible md:px-0">
+      {BRANDS.map((b) => {
+        const s = brandStats(full, b, now);
+        return (
+          <button key={b.id} onClick={() => setScope(b.id)} className="card lift grid w-[78vw] shrink-0 snap-center grid-cols-[minmax(0,1fr)] content-start gap-3.5 p-4 text-left md:w-auto" aria-label={`${b.name} kanalini ochish`}>
+            <span className="flex items-center gap-3">
+              <BrandMark id={b.id} size={36} />
+              <span className="min-w-0 flex-1 leading-tight"><b className="block truncate text-[14.5px] font-semibold">{b.name}</b><span className="block truncate text-[12px] text-muted">{b.focus}</span></span>
+              {s.late > 0 ? <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-critical-text" title="2 kun ichida chiqishi kerak, hali tayyor emas"><AlertTriangle size={14} />{s.late}</span> : <ChevronRight size={16} className="text-muted" />}
+            </span>
+            <BrandCounts s={s} />
+            <span className="truncate border-t border-line pt-2.5 text-[12.5px] text-muted">
+              {s.next ? <>Keyingisi: <b className="font-semibold text-ink">{relDay(s.next.p.scheduledAt, now).toLowerCase()}, {fmtTime(s.next.p.scheduledAt)}</b></> : 'Rejada video yo‘q'}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-const STEPS = [
-  { key: 'script', name: 'Ssenariy', short: 'Matn', sub: 'AI yozadi', icon: FileText },
-  { key: 'voice', name: 'Ovoz', short: 'Ovoz', sub: 'AI ovoz beradi', icon: Mic },
-  { key: 'edit', name: 'Montaj', short: 'Montaj', sub: 'motion studiya', icon: Clapperboard },
-  { key: 'queue', name: 'Navbatda', short: 'Navbat', sub: 'jadval bo‘yicha', icon: Radio },
-  { key: 'live', name: 'Joylandi', short: 'Chiqdi', sub: 'tarmoqlarda', icon: Send },
-] as const;
-
-/** Video liniyaning qaysi bosqichida turibdi (0..4). */
-function stepOf(v: Video) {
-  if (v.status === 'published') return 4;
-  if (!v.checklist.script) return 0;
-  if (!v.checklist.voice) return 1;
-  if (!v.checklist.footage || !v.checklist.edit) return 2;
-  return 3;
-}
-
-export function FactoryNow({ data }: { data: AppData }) {
-  const now = useNow(30_000);
-  const { state } = data;
-  const m = modeOf(data);
-  const counts = [0, 0, 0, 0, 0];
-  for (const v of state.videos) counts[stepOf(v)]++;
-  const next = nextQueue(state, now)[0];
-  const nextV = next ? state.videos.find((v) => v.id === next.videoId) : undefined;
-  const active = nextV ? stepOf(nextV) : -1;
-  const t0 = dayStart(now);
-  const today = allPosts(state).filter(({ p }) => (p.status === 'scheduled' && p.scheduledAt >= t0 && p.scheduledAt < t0 + DAY) || (p.status === 'published' && p.publishedAt! >= t0)).sort((a, b) => (a.p.publishedAt ?? a.p.scheduledAt) - (b.p.publishedAt ?? b.p.scheduledAt));
+/** Bosqichlar chizig'i: g'oyadan joylashgacha nechta video qayerda turibdi. */
+export function Pipeline({ state }: { state: State }) {
+  const n = Object.fromEntries(STAGES.map((s) => [s.id, state.videos.filter((v) => v.status === s.id).length])) as Record<Stage, number>;
   return (
-    <Card className="relative overflow-hidden p-0">
-      <div className="relative grid gap-6 p-5 sm:p-6 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-semibold', m.tone === 'live' ? 'bg-accent text-accent-ink' : 'bg-surface-3 text-ink-2')}>
-              <span className={cn('pm-live size-2 rounded-[2px]', m.tone === 'live' ? 'bg-accent-ink' : m.tone === 'sim' ? 'bg-warning' : 'bg-muted')} />{m.label}
-            </span>
-            <span className="text-[12.5px] text-muted">{m.sub}</span>
-          </div>
-          <h2 className="mt-3 max-w-[22ch] font-display text-[26px] leading-[1.12] font-semibold tracking-[-0.025em] sm:text-[32px]">
-            Video tayyorlash va joylashni <span className="text-accent-text">AI o‘zi</span> qiladi
-          </h2>
-          <p className="mt-2 max-w-[56ch] text-[13.5px] text-ink-2">Har kuni belgilangan tartibda: ssenariy yoziladi, ovoz beriladi, montaj qilinadi va tarmoqlarga o‘z vaqtida chiqadi.</p>
-
-          <ol className="mt-5 grid grid-cols-5 gap-1.5 sm:gap-2" aria-label="Ishlab chiqarish liniyasi">
-            {STEPS.map((s, i) => (
-              <li key={s.key} className={cn('relative min-w-0 rounded-[12px] border p-2 sm:p-3', i === active ? 'border-accent bg-accent-wash' : 'border-line bg-surface-2')}>
-                <div className="flex items-center justify-between">
-                  <s.icon size={17} className={i === active ? 'text-accent-text' : 'text-muted'} />
-                  {i === active && <span className="hidden gap-[3px] sm:flex" title="Hozir shu bosqichda">{[0, 1, 2].map((d) => <i key={d} className="pm-dot size-[5px] rounded-[1px] bg-accent" style={{ animationDelay: `${d * 160}ms` }} />)}</span>}
-                </div>
-                <div className="mt-2 text-[19px] leading-none font-semibold tracking-[-0.02em] tnum sm:mt-2.5 sm:text-[22px]">{counts[i]}</div>
-                <div className="mt-1 text-[10.5px] font-semibold sm:text-[12.5px]"><span className="sm:hidden">{s.short}</span><span className="hidden sm:inline">{s.name}</span></div>
-                <div className="hidden truncate text-[11px] text-muted sm:block">{s.sub}</div>
-              </li>
-            ))}
-          </ol>
-          {nextV && next && (
-            <button onClick={() => openVideo(nextV.id)} className="mt-3 flex w-full items-center gap-3 rounded-[10px] px-1 py-1.5 text-left text-[13px] hover:bg-surface-2">
-              <span className="hidden shrink-0 text-muted sm:inline">Hozir ishlanmoqda:</span>
-              <b className="min-w-0 truncate font-medium">{nextV.title}</b>
-              <span className="ml-auto shrink-0 text-muted">{relDay(next.scheduledAt, now)}, {fmtTime(next.scheduledAt)}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="grid content-start gap-4">
-          <div>
-            <div className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">Bugun</div>
-            {today.length ? today.slice(0, 4).map(({ v, p }) => (
-              <button key={p.id} onClick={() => openVideo(v.id)} className="flex w-full items-center gap-2.5 border-b border-line py-2 text-left text-[13px] last:border-b-0 hover:bg-surface-2">
-                <b className="w-[42px] shrink-0 tnum">{fmtTime(p.publishedAt ?? p.scheduledAt)}</b>
-                <PChips ids={[p.platform]} />
-                <span className="min-w-0 flex-1 truncate">{v.title}</span>
-                {p.status === 'published' && <Check size={15} className="shrink-0 text-good-text" aria-label="Joylandi" />}
-              </button>
-            )) : <p className="text-[13px] text-muted">{next ? `Bugun joylash yo‘q. Keyingisi: ${relDay(next.scheduledAt, now).toLowerCase()}, ${fmtTime(next.scheduledAt)} · ${pname(next.platform)}` : 'Reja bo‘sh — video rejalashtiring.'}</p>}
-          </div>
-          <Readiness state={state} live={m.tone === 'live'} />
-        </div>
-      </div>
+    <Card>
+      <CardHead title="Ishlab chiqarish" sub={`${state.videos.length} ta video, bosqichni bosing`} />
+      <ol className="grid grid-cols-2 gap-2 max-sm:[&>li:last-child]:col-span-2 sm:grid-cols-4 lg:grid-cols-7" aria-label="Bosqichlar">
+        {STAGES.map((s, i) => (
+          <li key={s.id} className="min-w-0">
+            <StageLink id={s.id} className={cn('block h-full w-full rounded-[14px] px-3 py-2.5 text-left transition-colors', n[s.id] ? 'bg-surface-2 hover:bg-surface-3' : 'border border-dashed border-line hover:bg-surface-2')}>
+              <span className="block truncate text-[11.5px] text-muted">{i + 1}. {s.name}</span>
+              <b className={cn('block text-[22px] leading-tight font-semibold tracking-[-0.02em] tnum', !n[s.id] && 'text-muted')}>{n[s.id]}</b>
+            </StageLink>
+          </li>
+        ))}
+      </ol>
     </Card>
   );
 }
-
-function Readiness({ state, live }: { state: State; live: boolean }) {
-  const pl = (id: string) => state.platforms.find((p) => p.id === id)?.connected ?? false;
-  const items = [
-    { ok: pl('telegram'), label: 'Telegram ulangan', to: '/platformalar' },
-    { ok: pl('youtube'), label: 'YouTube ulangan', to: '/platformalar' },
-    { ok: state.videos.length >= 7, label: `Kontent rejasi (${state.videos.length} video)`, to: '/reja' },
-    { ok: live, label: 'Haqiqiy joylash yoqilgan', to: '/konveyer' },
-    { ok: allPosts(state).some(({ p }) => p.status === 'published'), label: 'Birinchi video joylandi', to: '/videolar' },
-  ] as const;
-  const done = items.filter((x) => x.ok).length;
-  return (
-    <div>
-      <div className="mb-2 flex items-baseline justify-between"><span className="text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">Tizim</span><span className="text-[12px] text-muted"><b className="text-ink">{done}</b>/{items.length} tayyor</span></div>
-      <ul className="grid gap-1.5">
-        {items.map((x) => (
-          <li key={x.label}>
-            <Link to={x.to} className="flex items-center gap-2.5 rounded-lg py-0.5 text-[13px] hover:text-ink">
-              <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-[5px]', x.ok ? 'bg-accent text-accent-ink' : 'border border-line-2')}>{x.ok && <Check size={12} strokeWidth={3} />}</span>
-              <span className={x.ok ? 'text-ink-2' : 'text-ink'}>{x.label}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+function StageLink({ id, className, children }: { id: Stage; className: string; children: React.ReactNode }) {
+  const navigate = useNavigate();
+  return <button className={className} title="Shu bosqichdagi videolar" onClick={() => void navigate({ to: '/videolar', search: { status: id } })}>{children}</button>;
 }

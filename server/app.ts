@@ -103,7 +103,7 @@ const api = new Hono<Env>()
 
 export const app = new Hono();
 // Xavfsizlik sarlavhalari. CSP: skriptlar faqat o'zimizdan (index.html dagi mavzu skripti xesh bilan ruxsat etiladi),
-// shriftlar Google Fonts'dan; sahifani faqat o'zimiz va Telegram (Mini App) ichiga joylash mumkin.
+// shriftlar ham o'zimizdan; sahifani faqat o'zimiz va Telegram (Mini App) ichiga joylash mumkin.
 const inlineHashes = (() => {
   try {
     const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
@@ -111,7 +111,7 @@ const inlineHashes = (() => {
   } catch { return ''; }
 })();
 const CSP = [
-  "default-src 'self'", `script-src 'self' ${inlineHashes} https://telegram.org`, "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+  "default-src 'self'", `script-src 'self' ${inlineHashes} https://telegram.org`, "style-src 'self' 'unsafe-inline'", "font-src 'self'",
   "img-src 'self' data: blob: https:", "media-src 'self' blob:", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
 ].join('; ');

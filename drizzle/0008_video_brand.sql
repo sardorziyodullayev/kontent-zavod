@@ -1,0 +1,1 @@
+ALTER TABLE `videos` ADD `brand` text DEFAULT 'pixelmind' NOT NULL;

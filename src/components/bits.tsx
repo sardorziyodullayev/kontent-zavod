@@ -1,7 +1,7 @@
-// Kichik domen komponentlari: platforma belgilari, holat teglari, muqova, delta, sparkline.
+// Kichik domen komponentlari: platforma belgilari, holat teglari, delta, sparkline.
 import { ArrowDownRight, ArrowUpRight, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { hashStr, pname, pshort, stageName, type PlatformId, type PostStatus, type Stage, type Video } from '@/core';
+import type { ReactNode } from 'react';
+import { pname, pshort, stageName, type PlatformId, type PostStatus, type Stage } from '@/core';
 import { cn } from '@/lib/utils';
 import { Card, Tag, type Tone } from './ui/primitives';
 
@@ -34,15 +34,6 @@ export const StageTag = ({ s }: { s: Stage }) => <Tag tone={STAGE_TONE[s]}>{stag
 const POST: Record<PostStatus, [string, Tone]> = { scheduled: ['Rejada', 'accent'], published: ['Joylandi', 'good'], failed: ['Xato', 'critical'], missed: ['O‘tkazib yuborildi', 'critical'] };
 export const PostTag = ({ s }: { s: PostStatus }) => <Tag tone={POST[s][1]}>{POST[s][0]}</Tag>;
 
-export function Thumb({ v }: { v: Video }) {
-  const d = v.format === 'long' ? `${Math.floor(v.duration / 60)}:${String(v.duration % 60).padStart(2, '0')}` : `0:${String(v.duration).padStart(2, '0')}`;
-  return (
-    <div className={cn('thumb relative shrink-0 overflow-hidden rounded-[7px]', v.format === 'long' ? 'h-[38px] w-16' : 'h-[52px] w-10')} style={{ '--h': hashStr(v.topic) % 360 } as React.CSSProperties}>
-      <span className="absolute right-1 bottom-[3px] text-[9.5px] font-bold text-white [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">{d}</span>
-    </div>
-  );
-}
-
 export function Delta({ cur, prev, invert }: { cur: number; prev: number; invert?: boolean }) {
   if (!prev) return null;
   const d = (cur - prev) / prev;
@@ -55,27 +46,6 @@ export function Delta({ cur, prev, invert }: { cur: number; prev: number; invert
   );
 }
 
-/** Raqam 0 dan (yoki oldingi qiymatdan) yangisigacha ~0.9 s da sanab chiqadi. */
-export function CountUp({ value, format = (n) => String(Math.round(n)) }: { value: number; format?: (n: number) => string }) {
-  const [n, setN] = useState(0);
-  const from = useRef(0);
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setN(value); from.current = value; return; }
-    const a = from.current, t0 = performance.now(), dur = 900;
-    let id = 0;
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      const cur = a + (value - a) * e;
-      setN(cur);
-      from.current = cur;
-      if (k < 1) id = requestAnimationFrame(step);
-    };
-    id = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(id);
-  }, [value]);
-  return <>{format(Number.isInteger(value) ? Math.round(n) : n)}</>;
-}
-
 export function Sparkline({ values, w = 96, h = 28, color = 'var(--muted)', accent = 'var(--accent-text)' }: { values: number[]; w?: number; h?: number; color?: string; accent?: string }) {
   if (!values.length) return null;
   const max = Math.max(1, ...values), min = Math.min(...values);
@@ -84,8 +54,8 @@ export function Sparkline({ values, w = 96, h = 28, color = 'var(--muted)', acce
   const l = values.length - 1;
   return (
     <svg width={w} height={h} aria-hidden="true" className="shrink-0">
-      <polyline className="draw" pathLength={1} points={values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} fill="none" style={{ stroke: color }} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
-      <circle className="blip" cx={x(l)} cy={y(values[l])} r={3} style={{ fill: accent }} />
+      <polyline points={values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} fill="none" style={{ stroke: color }} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={x(l)} cy={y(values[l])} r={3} style={{ fill: accent }} />
     </svg>
   );
 }

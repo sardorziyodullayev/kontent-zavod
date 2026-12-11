@@ -1,5 +1,6 @@
 // Analitika: kunlik qatorlar, KPI, eng yaxshi vaqt, prognoz, ogohlantirishlar, tavsiyalar.
-import { CHECKLIST, DAY, DOW_NAMES, HOUR, PLATFORMS, PLATFORM_IDS, SLOTS, TOPICS, pname } from './constants';
+import { ALL_TOPICS, bname, isAuto } from './brands';
+import { CHECKLIST, DAY, DOW_NAMES, HOUR, PLATFORMS, PLATFORM_IDS, SLOTS, pname } from './constants';
 import { dayStart, fmtDate, fmtDur, fmtNum, fmtTime, localDow, localHour, slotLabel, slotOf } from './format';
 import { allPosts, engagement, postStats, readiness, supportsLong } from './model';
 import type { Alert, Forecast, Insight, PlatformId, Post, QueueItem, State, Stats, Video } from './types';
@@ -86,9 +87,11 @@ function factor(rows: Row[], key: (r: Row) => boolean, base: number) {
   return (g.length * raw + 3) / (g.length + 3); // kichik guruhlar 1 ga yaqinlashadi
 }
 
-export function forecast(state: State, now: number, video: Pick<Video, 'format' | 'topic'>, platform: PlatformId, when: number): Forecast | null {
-  const rows = matured(state, now, (v, p) => p.platform === platform && (v.format === video.format || !supportsLong(platform)));
-  const all = rows.length ? rows : matured(state, now, (_v, p) => p.platform === platform);
+export function forecast(state: State, now: number, video: Pick<Video, 'format' | 'topic'> & { brand?: Video['brand'] }, platform: PlatformId, when: number): Forecast | null {
+  // boshqa kanalning auditoriyasi boshqacha: prognoz faqat shu kanal tarixidan
+  const own = (v: Video) => !video.brand || v.brand === video.brand;
+  const rows = matured(state, now, (v, p) => own(v) && p.platform === platform && (v.format === video.format || !supportsLong(platform)));
+  const all = rows.length ? rows : matured(state, now, (v, p) => own(v) && p.platform === platform);
   if (!all.length) return null;
   const recent = all.filter((r) => now - r.p.publishedAt! < 45 * DAY);
   const pool = recent.length >= 5 ? recent : all;
@@ -146,8 +149,15 @@ export function alerts(state: State, now: number): Alert[] {
       const h = (next.scheduledAt - now) / HOUR;
       if (h < 72) out.push({ level: h < 24 ? 'critical' : 'serious', videoId: v.id, title: `“${v.title}” tayyor emas`, text: `${Math.round(r * 100)}% tayyor, joylashga ${fmtDur(next.scheduledAt - now)} qoldi. Yetishmaydi: ${CHECKLIST.filter((c) => !v.checklist[c.id]).map((c) => c.name.toLowerCase()).join(', ')}.`, t: next.scheduledAt });
     }
+    if (!isAuto(v)) {
+      // akkaunti ulanmagan kanal: worker joylamaydi, vaqti kelganini eslatamiz
+      const due = v.posts.filter((p) => p.status === 'scheduled' && p.scheduledAt <= now);
+      if (due.length && r >= 1) out.push({ level: 'serious', videoId: v.id, title: `${bname(v.brand)}: joylash vaqti keldi`, text: `“${v.title}” — ${due.map((p) => pname(p.platform)).join(', ')}. Videoni o‘zingiz joylang va havolasini kiriting.`, t: due[0].scheduledAt, action: 'manual' });
+    }
+    // bitta video bir nechta platformada chiqmagan bo'lsa — bitta ogohlantirish
+    const failed = v.posts.filter((p) => p.status === 'failed' || p.status === 'missed');
+    if (failed.length) out.push({ level: 'critical', videoId: v.id, postIds: r < 1 ? undefined : failed.map((p) => p.id), title: `Joylanmadi: ${failed.map((p) => pname(p.platform)).join(', ')}`, text: `“${v.title}” — ${failed[0].error ?? 'noma’lum xato'}`, t: Math.max(...failed.map((p) => p.scheduledAt)), action: 'retry' });
     for (const p of v.posts) {
-      if (p.status === 'failed' || p.status === 'missed') out.push({ level: 'critical', videoId: v.id, postId: p.id, title: `${pname(p.platform)}: joylanmadi`, text: `“${v.title}” — ${p.error ?? 'noma’lum xato'}`, t: p.scheduledAt, action: 'retry' });
       if (p.status === 'published' && p.publishedAt && now - p.publishedAt < 3 * DAY) {
         const s = postStats(p, now);
         const med = medFor(p.platform);
@@ -157,9 +167,10 @@ export function alerts(state: State, now: number): Alert[] {
     }
   }
   for (const pl of state.platforms) {
+    if (pl.brand && pl.brand !== 'pixelmind') continue; // ulanmagani ma'lum, qo'lda joylanadi
     // hech qachon ulanmagan va rejasi yo'q platforma — ogohlantirish emas
-    const planned = allPosts(state).some(({ p }) => p.platform === pl.id && p.status === 'scheduled');
-    if (!pl.connected && (pl.tokenExpiresAt != null || planned)) out.push({ level: 'critical', platformId: pl.id, title: `${pname(pl.id)} ulanmagan`, text: 'Token eskirgan yoki ulanish uzilgan. Platformalar bo‘limida qayta ulang.', t: pl.tokenExpiresAt ?? now });
+    const planned = allPosts(state).some(({ v, p }) => isAuto(v) && p.platform === pl.id && p.status === 'scheduled');
+    if (!pl.connected && (pl.tokenExpiresAt != null || planned)) out.push({ level: 'critical', platformId: pl.id, title: `${pname(pl.id)} ulanmagan`, text: 'Token eskirgan yoki ulanish uzilgan. Kanallar bo‘limida qayta ulang.', t: pl.tokenExpiresAt ?? now });
     else if (pl.tokenExpiresAt && pl.tokenExpiresAt - now < 7 * DAY) out.push({ level: 'warning', platformId: pl.id, title: `${pname(pl.id)} tokeni tugayapti`, text: `${fmtDur(pl.tokenExpiresAt - now)} ichida yangilang, aks holda avtomatik joylash to‘xtaydi.`, t: pl.tokenExpiresAt });
   }
   const empty: number[] = [];
@@ -183,7 +194,7 @@ export function insights(state: State, now: number): Insight[] {
     const d = bestDay(state, now, pl.id);
     if (b && b.idx > 1.1) out.push({ kind: 'time', platform: pl.id, text: `${pl.name}: eng yaxshi vaqt — ${slotLabel(b.slot)}, bu oraliqda videolar medianadan ${Math.round((b.idx - 1) * 100)}% ko‘p ko‘riladi (${b.n} ta post).${d && d.idx > 1.05 ? ` Eng kuchli kun — ${DOW_NAMES[d.dow].toLowerCase()}.` : ''}` });
   }
-  const byTopic = TOPICS.map((t) => {
+  const byTopic = ALL_TOPICS.map((t) => {
     const g = rows.filter((r) => r.v.topic === t);
     const views = g.reduce((s, r) => s + r.s.views, 0);
     return { t, n: g.length, med: median(g.map((r) => r.s.views)), subs1k: views ? (g.reduce((s, r) => s + r.s.subs, 0) / views) * 1000 : 0 };
@@ -206,22 +217,25 @@ export function insights(state: State, now: number): Insight[] {
 }
 
 // ---------- navbat va eksport ----------
-export function nextQueue(state: State, now: number): QueueItem[] {
+/** Hamma kanalning rejadagi postlari (panel uchun). */
+export function upcomingQueue(state: State, now: number): QueueItem[] {
   return allPosts(state)
     .filter(({ p }) => p.status === 'scheduled')
     .sort((a, b) => a.p.scheduledAt - b.p.scheduledAt)
     .map(({ v, p }) => ({
-      postId: p.id, videoId: v.id, title: v.title, platform: p.platform, scheduledAt: p.scheduledAt, ready: readiness(v) >= 1, readiness: readiness(v),
+      postId: p.id, videoId: v.id, brand: v.brand, auto: isAuto(v), title: v.title, platform: p.platform, scheduledAt: p.scheduledAt, ready: readiness(v) >= 1, readiness: readiness(v),
       caption: [v.script.description, v.script.hashtags].filter(Boolean).join('\n\n'), hashtags: v.script.hashtags, format: v.format, dueIn: p.scheduledAt - now,
     }));
 }
+/** Worker navbati: FAQAT akkaunti ulangan (auto) kanallar. ONGORA / NEGA LAB videosi PixelMind'ga chiqib ketmasligi shu yerda ta'minlanadi. */
+export const nextQueue = (state: State, now: number): QueueItem[] => upcomingQueue(state, now).filter((x) => x.auto);
 
 export function toCSV(state: State, now: number) {
-  const head = ['video_id', 'sarlavha', 'mavzu', 'format', 'platforma', 'holat', 'joylangan_sana', 'joylangan_vaqt', 'korishlar', 'layklar', 'izohlar', 'ulashishlar', 'saqlashlar', 'yangi_obunachilar', 'tomosha_foizi', 'url'];
+  const head = ['video_id', 'sarlavha', 'mavzu', 'format', 'platforma', 'holat', 'joylangan_sana', 'joylangan_vaqt', 'korishlar', 'layklar', 'izohlar', 'ulashishlar', 'saqlashlar', 'yangi_obunachilar', 'tomosha_foizi', 'url', 'kanal'];
   const rows = allPosts(state).map(({ v, p }) => {
     const s = postStats(p, now);
     const t = p.publishedAt ?? p.scheduledAt;
-    return [v.id, v.title, v.topic, v.format, pname(p.platform), p.status, t ? fmtDate(t, { year: true }) : '', t ? fmtTime(t) : '', s.views, s.likes, s.comments, s.shares, s.saves, s.subs, s.retention ? (s.retention * 100).toFixed(1) : '', p.url ?? ''];
+    return [v.id, v.title, v.topic, v.format, pname(p.platform), p.status, t ? fmtDate(t, { year: true }) : '', t ? fmtTime(t) : '', s.views, s.likes, s.comments, s.shares, s.saves, s.subs, s.retention ? (s.retention * 100).toFixed(1) : '', p.url ?? '', bname(v.brand)];
   });
   return [head, ...rows].map((r) => r.map((c) => `"${String(c).replaceAll('"', '""')}"`).join(',')).join('\n');
 }

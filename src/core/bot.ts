@@ -1,5 +1,6 @@
 // Telegram bot matnlari va qarorlari (toza funksiyalar). Tarmoq va fayllar tools/worker.ts da.
 import type { PlatformId, State, Video } from './types';
+import { brandPrefix, isAuto } from './brands';
 import { DAY, pname } from './constants';
 import { allPosts, followersAt, postStats } from './model';
 import { at, dayStart, fmtDate, fmtNum, fmtTime } from './format';
@@ -17,6 +18,7 @@ Panelda tahrirlab, /tasdiq bilan qayta yuboring.`;
 /** Egasining tasdig'ini kutayotgan video: "Yakuniy tasdiq"dan boshqa hamma bandi bajarilgan, hali rejalashtirilmagan. */
 export function awaitingApproval(state: State): Video[] {
   return state.videos.filter((v) => {
+    if (!isAuto(v)) return false; // bot tasdig'i PixelMind akkauntlariga joylaydi: boshqa kanal videosi bu yerga tushmasin
     const rest = Object.entries(v.checklist).filter(([k]) => k !== 'approved');
     return !v.checklist.approved && rest.length > 0 && rest.every(([, x]) => x) && v.status !== 'published' && !v.posts.some((p) => p.status === 'scheduled' || p.status === 'published');
   });
@@ -24,7 +26,7 @@ export function awaitingApproval(state: State): Video[] {
 
 /** Platformada hech narsa rejalashtirilmagan eng yaqin kun, soat `hour` (Toshkent). Bugungi soat o'tgan bo'lsa — ertadan. */
 export function nextFreeSlot(state: State, now: number, platform: PlatformId, hour: number): number {
-  const busy = new Set(allPosts(state).filter(({ p }) => p.platform === platform && (p.status === 'scheduled' || p.status === 'published')).map(({ p }) => dayStart(p.scheduledAt)));
+  const busy = new Set(allPosts(state).filter(({ v, p }) => isAuto(v) && p.platform === platform && (p.status === 'scheduled' || p.status === 'published')).map(({ p }) => dayStart(p.scheduledAt)));
   for (let d = 0; d < 60; d++) {
     const slot = at(now + d * DAY, hour);
     if (slot <= now + 30 * 60_000) continue; // kamida 30 daqiqa oldin rejalashtiriladi
@@ -44,7 +46,7 @@ export function planText(state: State, now: number): string {
   const items = allPosts(state).filter(({ p }) => p.status === 'scheduled' && p.scheduledAt < now + 7 * DAY).sort((a, b) => a.p.scheduledAt - b.p.scheduledAt);
   const L = ['🗓 <b>Keyingi 7 kun</b>'];
   if (!items.length) L.push('Hech narsa rejalashtirilmagan.');
-  for (const { v, p } of items) L.push(`${fmtDate(p.scheduledAt, { weekday: true })} ${fmtTime(p.scheduledAt)} · ${pname(p.platform)} — ${esc(v.title)}`);
+  for (const { v, p } of items) L.push(`${fmtDate(p.scheduledAt, { weekday: true })} ${fmtTime(p.scheduledAt)} · ${pname(p.platform)} — ${brandPrefix(v)}${esc(v.title)}${isAuto(v) ? '' : ' (qo‘lda)'}`);
   const waiting = awaitingApproval(state);
   if (waiting.length) L.push('', `⏸ Tasdiq kutmoqda: ${waiting.length} ta (${waiting.map((v) => esc(v.title)).join('; ')})`);
   return L.join('\n');
@@ -58,7 +60,7 @@ export function statsText(state: State, now: number): string {
   if (last.length) L.push('', '<b>Oxirgi joylanganlar</b>');
   for (const { v, p } of last) {
     const s = postStats(p, now);
-    L.push(`${fmtDate(p.publishedAt!)} · ${pname(p.platform)} — ${esc(v.title)}${s.views ? ` · ${fmtNum(s.views)} ko‘rish` : ''}`);
+    L.push(`${fmtDate(p.publishedAt!)} · ${pname(p.platform)} — ${brandPrefix(v)}${esc(v.title)}${s.views ? ` · ${fmtNum(s.views)} ko‘rish` : ''}`);
   }
   return L.join('\n');
 }
